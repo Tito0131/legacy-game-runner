@@ -1,4 +1,4 @@
-name: Legacy Game Runner 0.0.7
+name: Legacy Game Runner 0.0.8
 on:
   workflow_dispatch:
     inputs:
@@ -260,6 +260,281 @@ jobs:
           PY
           git add -N src/frameworks/uikit/ui_view/ui_progress_view.rs
           git diff --check
+      - name: Apply UIKit graphics and development diagnostic compatibility patches
+        working-directory: upstream
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PYGRAPHICS'
+          from pathlib import Path
+          import subprocess
+
+          # Refuse to silently patch a different upstream revision or unexpected source.
+          expected = {
+              'src/frameworks/uikit/ui_graphics.rs': 'e21246361def06e98551b80141106debd0cb21b8',
+              'src/frameworks/core_graphics/cg_context.rs': '470e78d6e7bb7e63e54db778885764b6603a138c',
+              'src/frameworks/uikit/ui_image.rs': '6fac4325f83dbf50d34509ec9190ea4f47de43ca',
+              'src/frameworks/uikit/ui_color.rs': 'ca4893698b1ad80db0e3b0939197ff7bbd84340c',
+              'src/frameworks/core_graphics/cg_bitmap_context.rs': 'd18801fb9ce15166c54d10b397b2da6e0f36633d',
+              'src/lib.rs': 'e1d23fbfc92705dc0e8fd6cf49ae7e554c752bcc',
+          }
+          for name, sha in expected.items():
+              actual = subprocess.check_output(['git', 'hash-object', name], text=True).strip()
+              if actual != sha:
+                  raise SystemExit(f'Unexpected source for {name}: {actual}')
+
+          def replace(path, old, new):
+              p = Path(path)
+              s = p.read_text()
+              if s.count(old) != 1 or new in s:
+                  raise SystemExit(f'Patch source mismatch: {path}: {old[:80]}')
+              p.write_text(s.replace(old, new, 1))
+
+          graphics = 'src/frameworks/uikit/ui_graphics.rs'
+          replace(graphics, 'use crate::objc::nil;', '''use crate::frameworks::core_graphics::{CGRect, CGSize, CGPoint};
+          use crate::frameworks::core_graphics::cg_bitmap_context::{CGBitmapContextCreate, CGBitmapContextCreateImage, get_data};
+          use crate::frameworks::core_graphics::cg_color_space::{CGColorSpaceCreateDeviceRGB, CGColorSpaceRelease};
+          use crate::frameworks::core_graphics::cg_context::{CGContextTranslateCTM, CGContextScaleCTM, CGContextSetRGBFillColor, CGContextSetRGBStrokeColor, ui_rect_frame};
+          use crate::frameworks::core_graphics::cg_image::{CGImageRelease, kCGImageAlphaPremultipliedLast, kCGImageByteOrder32Big};
+          use crate::mem::Ptr;
+          use crate::objc::{id, msg_class, nil};''')
+          replace(graphics, '    pub(super) context_stack: Vec<CGContextRef>,', '''    pub(super) context_stack: Vec<CGContextRef>,
+              // Track only image-context pushes, separately from ordinary view drawing.
+              image_contexts: Vec<(usize, CGContextRef, u32)>,''')
+          replace(graphics, 'pub const FUNCTIONS: FunctionExports = &[', '''// Legacy UIKit creates transparent, 1x, top-left-origin image contexts.
+          // Bound aggregate bitmap storage; invalid sizes get an empty context marker
+          // rather than accidentally drawing into an enclosing UIView's context.
+          fn UIGraphicsBeginImageContext(env: &mut Environment, size: CGSize) {
+              let width = size.width.ceil() as u32;
+              let height = size.height.ceil() as u32;
+              let bytes = width.checked_mul(height).and_then(|n| n.checked_mul(4));
+              let used = env.framework_state.uikit.ui_graphics.image_contexts
+                  .iter().map(|entry| entry.2 as u64).sum::<u64>();
+              let valid = size.width.is_finite() && size.height.is_finite()
+                  && size.width > 0.0 && size.height > 0.0
+                  && bytes.is_some_and(|n| n > 0 && used + n as u64 <= 64 * 1024 * 1024);
+              let (context, allocated) = if valid {
+                  let color_space = CGColorSpaceCreateDeviceRGB(env);
+                  let context = CGBitmapContextCreate(env, Ptr::null(), width, height, 8, 0,
+                      color_space, kCGImageAlphaPremultipliedLast | kCGImageByteOrder32Big);
+                  CGColorSpaceRelease(env, color_space);
+                  let (_, _, data) = get_data(&env.objc, context);
+                  env.mem.bytes_at_mut(data.cast(), bytes.unwrap()).fill(0);
+                  CGContextTranslateCTM(env, context, 0.0, height as f32);
+                  CGContextScaleCTM(env, context, 1.0, -1.0);
+                  CGContextSetRGBFillColor(env, context, 0.0, 0.0, 0.0, 1.0);
+                  CGContextSetRGBStrokeColor(env, context, 0.0, 0.0, 0.0, 1.0);
+                  (context, bytes.unwrap())
+              } else {
+                  log!("Legacy Game Runner: invalid or oversized image context {:?}", size);
+                  (nil, 0)
+              };
+              // Transfer the create reference to the stack (no extra retain).
+              let state = &mut env.framework_state.uikit.ui_graphics;
+              let depth = state.context_stack.len();
+              state.context_stack.push(context);
+              state.image_contexts.push((depth, context, allocated));
+          }
+
+          pub(super) fn is_current_image_context(env: &Environment, context: CGContextRef) -> bool {
+              let state = &env.framework_state.uikit.ui_graphics;
+              state.image_contexts.last().is_some_and(|&(depth, image_context, _)| {
+                  context != nil && image_context == context && state.context_stack.len() == depth + 1
+                      && state.context_stack.last() == Some(&context)
+              })
+          }
+
+          fn UIGraphicsGetImageFromCurrentImageContext(env: &mut Environment) -> id {
+              let context = UIGraphicsGetCurrentContext(env);
+              if !is_current_image_context(env, context) { return nil; }
+              // Snapshot copies the bitmap, so the UIImage survives ending the context.
+              let image = CGBitmapContextCreateImage(env, context);
+              let result: id = msg_class![env; UIImage imageWithCGImage:image];
+              CGImageRelease(env, image);
+              result
+          }
+
+          fn UIGraphicsEndImageContext(env: &mut Environment) {
+              let state = &mut env.framework_state.uikit.ui_graphics;
+              let Some(&(depth, context, _)) = state.image_contexts.last() else { return; };
+              if state.context_stack.len() != depth + 1 || state.context_stack.last() != Some(&context) {
+                  log!("Legacy Game Runner: unbalanced image context end; preserving enclosing context");
+                  return;
+              }
+              state.image_contexts.pop();
+              state.context_stack.pop();
+              if context != nil { CGContextRelease(env, context); }
+          }
+
+          fn UIRectFrame(env: &mut Environment, rect: CGRect) {
+              let context = UIGraphicsGetCurrentContext(env);
+              if context != nil { ui_rect_frame(env, context, rect); }
+          }
+
+          pub const FUNCTIONS: FunctionExports = &[''')
+          # Remove unused CGPoint from import (rect geometry is in Core Graphics helper).
+          replace(graphics, 'use crate::frameworks::core_graphics::{CGRect, CGSize, CGPoint};', 'use crate::frameworks::core_graphics::{CGRect, CGSize};')
+          replace(graphics, '    export_c_func!(UIGraphicsGetCurrentContext()),', '''    export_c_func!(UIGraphicsGetCurrentContext()),
+              export_c_func!(UIGraphicsBeginImageContext(_)),
+              export_c_func!(UIGraphicsEndImageContext()),
+              export_c_func!(UIGraphicsGetImageFromCurrentImageContext()),
+              export_c_func!(UIRectFrame(_)),''')
+          # Keep the two stacks consistent even if the guest uses PopContext directly.
+          replace(graphics, '''    let context = env.framework_state.uikit.ui_graphics.context_stack.pop();
+              CGContextRelease(env, context.unwrap());''', '''    let state = &mut env.framework_state.uikit.ui_graphics;
+              if let Some(context) = state.context_stack.pop() {
+                  if state.image_contexts.last().is_some_and(|&(depth, image, _)| {
+                      depth == state.context_stack.len() && image == context
+                  }) {
+                      state.image_contexts.pop();
+                  }
+                  if context != nil { CGContextRelease(env, context); }
+              }''')
+
+          # Copy blending previously asserted on opaque bitmap formats. Copy is valid
+          # regardless of the bitmap's alpha layout, including UI view backing stores.
+          replace('src/frameworks/core_graphics/cg_bitmap_context.rs',
+              '    } else if blend {\n        match data.alpha_info {',
+              '    } else if blend && blend_mode == kCGBlendModeCopy {\n        pixel\n    } else if blend {\n        match data.alpha_info {')
+
+          context = 'src/frameworks/core_graphics/cg_context.rs'
+          replace(context, 'pub fn CGContextFillRect(env: &mut Environment, context: CGContextRef, rect: CGRect) {', '''// UIKit UIRectFrame draws a 1-point outline inside the supplied rectangle,
+          // in the stroke color and copy blend mode, without modifying the current path.
+          pub(crate) fn ui_rect_frame(env: &mut Environment, context: CGContextRef, rect: CGRect) {
+              let (x, y, w, h) = (rect.origin.x, rect.origin.y, rect.size.width, rect.size.height);
+              if ![x, y, w, h, x + w, y + h].iter().all(|v| v.is_finite()) || w <= 0.0 || h <= 0.0 { return; }
+              let host = env.objc.borrow_mut::<CGContextHostObject>(context);
+              let old_fill = host.rgb_fill_color;
+              let old_blend = host.blend_mode;
+              host.rgb_fill_color = host.rgb_stroke_color;
+              host.blend_mode = kCGBlendModeCopy;
+              // Non-overlapping strips avoid painting corners twice.
+              let mut fill = |x, y, width, height| {
+                  if width > 0.0 && height > 0.0 {
+                      CGContextFillRect(env, context, CGRect { origin: CGPoint { x, y }, size: CGSize { width, height } });
+                  }
+              };
+              if w <= 2.0 || h <= 2.0 {
+                  fill(x, y, w, h);
+              } else {
+                  fill(x, y, w, 1.0);
+                  fill(x, y + h - 1.0, w, 1.0);
+                  fill(x, y + 1.0, 1.0, h - 2.0);
+                  fill(x + w - 1.0, y + 1.0, 1.0, h - 2.0);
+              }
+              let host = env.objc.borrow_mut::<CGContextHostObject>(context);
+              host.rgb_fill_color = old_fill;
+              host.blend_mode = old_blend;
+          }
+
+          pub fn CGContextFillRect(env: &mut Environment, context: CGContextRef, rect: CGRect) {''')
+
+          # A grayscale stroke is a real color, not a logging-only stub.
+          replace(context, '''fn CGContextSetGrayStrokeColor(
+              _env: &mut Environment,
+              context: CGContextRef,
+              gray: CGFloat,
+              alpha: CGFloat,
+          ) {
+              log!(
+                  "TODO: CGContextSetGrayStrokeColor({:?}, {}, {})",
+                  context,
+                  gray,
+                  alpha,
+              );
+          }''', '''fn CGContextSetGrayStrokeColor(
+              env: &mut Environment,
+              context: CGContextRef,
+              gray: CGFloat,
+              alpha: CGFloat,
+          ) {
+              CGContextSetRGBStrokeColor(env, context, gray, gray, gray, alpha);
+          }''')
+
+          color = 'src/frameworks/uikit/ui_color.rs'
+          replace(color, 'use crate::frameworks::core_graphics::cg_context::CGContextSetRGBFillColor;', 'use crate::frameworks::core_graphics::cg_context::{CGContextSetRGBFillColor, CGContextSetRGBStrokeColor};')
+          replace(color, '    msg![env; this setFill]\n    // TODO: set stroke color as well', '''    () = msg![env; this setFill];
+              () = msg![env; this setStroke];''')
+          replace(color, '- (CGColorRef)CGColor {', '''- (())setStroke {
+              let context = UIGraphicsGetCurrentContext(env);
+              if context == nil { return; }
+              let (r, g, b, a) = get_rgba(&env.objc, this);
+              CGContextSetRGBStrokeColor(env, context, r, g, b, a);
+          }
+
+          - (CGColorRef)CGColor {''')
+          # For invalid image contexts and ordinary no-context calls, don't assert.
+          replace(color, '    assert_ne!(context, nil);\n    let (r, g, b, a) = get_rgba(&env.objc, this);\n    CGContextSetRGBFillColor(env, context, r, g, b, a);', '    if context == nil { return; }\n    let (r, g, b, a) = get_rgba(&env.objc, this);\n    CGContextSetRGBFillColor(env, context, r, g, b, a);')
+
+          image = 'src/frameworks/uikit/ui_image.rs'
+          replace(image, 'use crate::frameworks::core_graphics::cg_context::CGContextDrawImage;', 'use crate::frameworks::core_graphics::cg_context::{CGContextDrawImage, CGContextGetCTM, CGContextTranslateCTM, CGContextScaleCTM, set_ctm};')
+          replace(image, 'use crate::frameworks::uikit::ui_graphics::UIGraphicsGetCurrentContext;', 'use crate::frameworks::uikit::ui_graphics::{UIGraphicsGetCurrentContext, is_current_image_context};')
+          replace(image, 'pub const CLASSES: ClassExports = objc_classes! {', '''// Existing view rendering is left unchanged. In our new UIKit image contexts
+          // UIImage must compensate for the top-left CTM before calling raw Core Graphics.
+          fn draw_ui_image(env: &mut Environment, context: crate::frameworks::core_graphics::cg_context::CGContextRef, rect: CGRect, image: CGImageRef) {
+              if context == nil || image == nil { return; }
+              if is_current_image_context(env, context) {
+                  let old = CGContextGetCTM(env, context);
+                  CGContextTranslateCTM(env, context, 0.0, 2.0 * rect.origin.y + rect.size.height);
+                  CGContextScaleCTM(env, context, 1.0, -1.0);
+                  CGContextDrawImage(env, context, rect, image);
+                  set_ctm(env, context, old);
+              } else {
+                  CGContextDrawImage(env, context, rect, image);
+              }
+          }
+
+          pub const CLASSES: ClassExports = objc_classes! {''')
+          # Two exact call sites, not the helper itself.
+          replace(image, '- (())drawInRect:(CGRect)rect {\n    let context = UIGraphicsGetCurrentContext(env);\n    let image = env.objc.borrow::<UIImageHostObject>(this).cg_image;\n    CGContextDrawImage(env, context, rect, image);', '- (())drawInRect:(CGRect)rect {\n    let context = UIGraphicsGetCurrentContext(env);\n    let image = env.objc.borrow::<UIImageHostObject>(this).cg_image;\n    draw_ui_image(env, context, rect, image);')
+          replace(image, '        size: msg![env; this size],\n    };\n    CGContextDrawImage(env, context, rect, image);', '        size: msg![env; this size],\n    };\n    draw_ui_image(env, context, rect, image);')
+          replace(image, 'pub const FUNCTIONS: FunctionExports =\n    &[export_c_func!(UIImageWriteToSavedPhotosAlbum(_, _, _, _))];', '''// PNG files use straight alpha, whereas the engine's decoded images are
+          // premultiplied RGBA. Undo premultiplication before encoding so loading the
+          // resulting PNG again does not darken translucent pixels.
+          fn UIImagePNGRepresentation(env: &mut Environment, image: id) -> id {
+              if image == nil { return nil; }
+              let cg_image: CGImageRef = msg![env; image CGImage];
+              if cg_image == nil { return nil; }
+              let (width, height, mut rgba) = {
+                  let img = cg_image::borrow_image(&env.objc, cg_image);
+                  let (width, height) = img.dimensions();
+                  if width == 0 || height == 0 || width as u64 * height as u64 > 16 * 1024 * 1024 { return nil; }
+                  (width, height, img.pixels().to_vec())
+              };
+              for pixel in rgba.chunks_exact_mut(4) {
+                  let alpha = pixel[3] as u32;
+                  for channel in &mut pixel[..3] {
+                      *channel = if alpha == 0 { 0 } else { ((*channel as u32 * 255 + alpha / 2) / alpha).min(255) as u8 };
+                  }
+              }
+              let mut png = Vec::<u8>::new();
+              let ptr: *mut std::ffi::c_void = (&mut png as *mut Vec<u8>).cast();
+              let ok = crate::image::write_png(ptr, width as i32, height as i32, &rgba, (width * 4) as i32);
+              if ok == 0 || png.is_empty() { return nil; }
+              let Ok(length) = u32::try_from(png.len()) else { return nil; };
+              let bytes = env.mem.alloc(length);
+              env.mem.bytes_at_mut(bytes.cast(), length).copy_from_slice(&png);
+              msg_class![env; NSData dataWithBytesNoCopy:bytes length:length]
+          }
+
+          pub const FUNCTIONS: FunctionExports = &[
+              export_c_func!(UIImageWriteToSavedPhotosAlbum(_, _, _, _)),
+              export_c_func!(UIImagePNGRepresentation(_)),
+          ];''')
+
+          # Diagnostics are development defaults, independent of a recreated user file.
+          # Existing user options still take precedence, as before.
+          replace('src/lib.rs', '    let user_options_path = paths::user_data_base_path().join(paths::user_options_file());', '''    echo!("Legacy Game Runner development build 0.0.8");
+              if app_id == "com.gamevil.zenonia2" {
+                  apply_options(
+                      &b"com.gamevil.zenonia2: --dump=linking-info --dump-file=ZENONIA2-Compatibility.txt\\n"[..],
+                      "Legacy Game Runner development defaults", &mut options, app_id,
+                  )?;
+              }
+              let user_options_path = paths::user_data_base_path().join(paths::user_options_file());''')
+          print('Applied five graphics exports, UIColor stroke support and development diagnostics')
+          PYGRAPHICS
+          git diff --check
       - name: Compile ARM64 iPhone application
         working-directory: upstream
         shell: bash
@@ -292,9 +567,9 @@ jobs:
           # Ad-hoc signing preserves entitlement metadata for a local re-signer.
           codesign --force --sign - --entitlements upstream/iphone/iDared32bit/iDared32bit.entitlements "$dst"
           codesign -d --entitlements :- "$dst" > "$GITHUB_WORKSPACE/output/requested-entitlements.plist" 2>> "$GITHUB_WORKSPACE/output/bundle.txt"
-          (cd "$stage" && ditto -c -k --norsrc --keepParent Payload "$GITHUB_WORKSPACE/output/0.0.7.ipa")
-          unzip -t "$GITHUB_WORKSPACE/output/0.0.7.ipa" > /dev/null
-          (cd "$GITHUB_WORKSPACE/output" && shasum -a 256 0.0.7.ipa > SHA256.txt)
+          (cd "$stage" && ditto -c -k --norsrc --keepParent Payload "$GITHUB_WORKSPACE/output/0.0.8.ipa")
+          unzip -t "$GITHUB_WORKSPACE/output/0.0.8.ipa" > /dev/null
+          (cd "$GITHUB_WORKSPACE/output" && shasum -a 256 0.0.8.ipa > SHA256.txt)
           git -C upstream diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
       - name: Upload build diagnostics
         if: always()
@@ -311,7 +586,7 @@ jobs:
       - name: Upload test IPA
         uses: actions/upload-artifact@v4
         with:
-          name: legacy-runner-0.0.7
-          path: output/0.0.7.ipa
+          name: legacy-runner-0.0.8
+          path: output/0.0.8.ipa
           if-no-files-found: error
           retention-days: 3
