@@ -1,1 +1,133 @@
-
+name: Legacy Game Runner 0.0.2
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: 'Upstream branch, tag or full commit SHA'
+        default: idared32bit
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.event.repository.private == false
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      CMAKE_POLICY_VERSION_MINIMUM: '3.5'
+      SOURCE_REF: ${{ inputs.source_ref }}
+    steps:
+      - name: Prepare tools and source
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/output"
+          xcodebuild -version | tee "$GITHUB_WORKSPACE/output/toolchain.txt"
+          xcrun --sdk iphoneos --show-sdk-version | tee -a "$GITHUB_WORKSPACE/output/toolchain.txt"
+          command -v cmake || brew install cmake
+          rustup toolchain install stable --profile minimal --target aarch64-apple-ios
+          rustup default stable
+          rustc --version | tee -a "$GITHUB_WORKSPACE/output/toolchain.txt"
+          cmake --version | tee -a "$GITHUB_WORKSPACE/output/toolchain.txt"
+          git init upstream
+          cd upstream
+          git remote add origin https://github.com/iDared32bit-emu/iDared32bit.git
+          git fetch --depth=1 origin "$SOURCE_REF"
+          git checkout --detach FETCH_HEAD
+          git submodule update --init --recursive --depth=1
+          git rev-parse HEAD > "$GITHUB_WORKSPACE/output/upstream-commit.txt"
+          git submodule status --recursive >> "$GITHUB_WORKSPACE/output/upstream-commit.txt"
+          for lib in libgcc_s.1.dylib libstdc++.6.0.9.dylib; do
+            test -s "dylibs/$lib"
+            file "dylibs/$lib"
+          done
+          test -d iphone/iDared32bit.xcodeproj
+      - name: Apply independent test branding
+        working-directory: upstream
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib, struct, zlib
+          root = pathlib.Path('.')
+          def png(w,h):
+              def chunk(k,d):
+                  return struct.pack('>I',len(d))+k+d+struct.pack('>I',zlib.crc32(k+d)&0xffffffff)
+              rows=[]
+              for y in range(h):
+                  row=bytearray([0])
+                  for x in range(w):
+                      u,v=x/w,y/h
+                      cross=(.19<u<.47 and .44<v<.56) or (.28<u<.38 and .34<v<.66)
+                      dots=((u-.68)**2+(v-.43)**2<.003) or ((u-.79)**2+(v-.56)**2<.003)
+                      row.extend((224,241,255) if cross or dots else (24,43,68))
+                  rows.append(row)
+              return b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',w,h,8,2,0,0,0))+chunk(b'IDAT',zlib.compress(b''.join(rows),9))+chunk(b'IEND',b'')
+          paths=[root/'iphone/iDared32bit/Assets.xcassets/AppIcon.appiconset/AppIcon.png',root/'res/icon.png',root/'iphone/iDared32bit/Assets.xcassets/AppPickerLogo.imageset/AppPickerLogo@3x.png']
+          for p in paths:
+              data=p.read_bytes()
+              assert data[:8]==b'\x89PNG\r\n\x1a\n',p
+              w,h=struct.unpack('>II',data[16:24]); p.write_bytes(png(w,h))
+          project=root/'iphone/iDared32bit.xcodeproj/project.pbxproj'
+          s=project.read_text()
+          s=s.replace('org.alexmartin.idared32bit','org.legacygamerunner.compat')
+          s=s.replace('INFOPLIST_KEY_CFBundleDisplayName = "iDared 32bit";', 'INFOPLIST_KEY_CFBundleDisplayName = "Legacy Game Runner";')
+          project.write_text(s)
+          PY
+      - name: Compile ARM64 iPhone application
+        working-directory: upstream
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -project iphone/iDared32bit.xcodeproj -list | tee "$GITHUB_WORKSPACE/output/schemes.txt"
+          xcodebuild -project iphone/iDared32bit.xcodeproj \
+            -scheme 'iDared 32bit' -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/legacy-derived" \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            ENABLE_USER_SCRIPT_SANDBOXING=NO build \
+            2>&1 | tee "$GITHUB_WORKSPACE/output/build.log"
+      - name: Package and validate IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/legacy-derived/Build/Products/Release-iphoneos/iDared 32bit.app"
+          test -d "$app"
+          stage="$RUNNER_TEMP/legacy-package"
+          mkdir -p "$stage/Payload"
+          dst="$stage/Payload/Legacy Game Runner.app"
+          ditto "$app" "$dst"
+          exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$dst/Info.plist")
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$dst/Info.plist" | tee "$GITHUB_WORKSPACE/output/bundle.txt"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$dst/Info.plist")" = org.legacygamerunner.compat
+          lipo -verify_arch arm64 "$dst/$exe"
+          file "$dst/$exe" | tee -a "$GITHUB_WORKSPACE/output/bundle.txt"
+          # Ad-hoc signing preserves the requested entitlement metadata for a local re-signer.
+          # It is NOT a valid personal provisioning signature.
+          codesign --force --sign - --entitlements upstream/iphone/iDared32bit/iDared32bit.entitlements "$dst"
+          codesign -d --entitlements :- "$dst" > "$GITHUB_WORKSPACE/output/requested-entitlements.plist" 2>> "$GITHUB_WORKSPACE/output/bundle.txt"
+          (cd "$stage" && ditto -c -k --norsrc --keepParent Payload "$GITHUB_WORKSPACE/output/0.0.2.ipa")
+          unzip -t "$GITHUB_WORKSPACE/output/0.0.2.ipa" > /dev/null
+          (cd "$GITHUB_WORKSPACE/output" && shasum -a 256 0.0.2.ipa > SHA256.txt)
+          git -C upstream diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
+      - name: Upload build diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-diagnostics
+          path: |
+            output/*.txt
+            output/*.log
+            output/*.plist
+            output/*.patch
+          retention-days: 3
+          if-no-files-found: warn
+      - name: Upload test IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: legacy-runner-0.0.2
+          path: output/0.0.2.ipa
+          if-no-files-found: error
+          retention-days: 3
