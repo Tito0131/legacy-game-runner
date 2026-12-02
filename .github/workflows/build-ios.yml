@@ -1,4 +1,4 @@
-name: Legacy Game Runner 0.0.5
+name: Legacy Game Runner 0.0.6
 on:
   workflow_dispatch:
     inputs:
@@ -189,6 +189,52 @@ jobs:
           print('Applied UIScrollView setContentOffset:animated: compatibility patch')
           PY
           git diff --check
+      - name: Apply Foundation string replacement compatibility patch
+        working-directory: upstream
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          path = Path('src/frameworks/foundation/ns_string.rs')
+          source = path.read_text()
+          anchor = '- (id)stringByReplacingOccurrencesOfString:(id)target // NSString*\n                                withString:(id)replacement { // NSString*'
+          method = """// Return a new immutable string, preserving UTF-16 code-unit indexing.
+          - (id)stringByReplacingCharactersInRange:(NSRange)range
+                                       withString:(id)replacement { // NSString*
+              if replacement == nil {
+                  let name = get_static_str(env, "NSInvalidArgumentException");
+                  let reason = get_static_str(env, "NSString replacement string must not be nil");
+                  let exception: id = msg_class![env; NSException exceptionWithName:name reason:reason userInfo:nil];
+                  crate::objc::objc_exception_throw(env, exception);
+                  return nil;
+              }
+
+              let mut units = Vec::<u16>::new();
+              for_each_code_unit(env, this, |_, unit| units.push(unit));
+              let Some(end) = range.location.checked_add(range.length)
+                  .filter(|&end| end as usize <= units.len()) else {
+                  let name = get_static_str(env, "NSRangeException");
+                  let reason = get_static_str(env, "NSString replacement range exceeds string length");
+                  let exception: id = msg_class![env; NSException exceptionWithName:name reason:reason userInfo:nil];
+                  crate::objc::objc_exception_throw(env, exception);
+                  return nil;
+              };
+
+              let mut replacement_units = Vec::<u16>::new();
+              for_each_code_unit(env, replacement, |_, unit| replacement_units.push(unit));
+              drop(units.splice(range.location as usize..end as usize, replacement_units));
+              let result = from_u16_vec(env, units);
+              autorelease(env, result)
+          }
+
+          """
+          if source.count(anchor) != 1 or 'stringByReplacingCharactersInRange:' in source:
+              raise SystemExit('NSString replacement patch source mismatch')
+          path.write_text(source.replace(anchor, method + anchor, 1))
+          print('Applied NSString range replacement compatibility patch')
+          PYTHON
+          git diff --check
       - name: Compile ARM64 iPhone application
         working-directory: upstream
         shell: bash
@@ -221,9 +267,9 @@ jobs:
           # Ad-hoc signing preserves entitlement metadata for a local re-signer.
           codesign --force --sign - --entitlements upstream/iphone/iDared32bit/iDared32bit.entitlements "$dst"
           codesign -d --entitlements :- "$dst" > "$GITHUB_WORKSPACE/output/requested-entitlements.plist" 2>> "$GITHUB_WORKSPACE/output/bundle.txt"
-          (cd "$stage" && ditto -c -k --norsrc --keepParent Payload "$GITHUB_WORKSPACE/output/0.0.5.ipa")
-          unzip -t "$GITHUB_WORKSPACE/output/0.0.5.ipa" > /dev/null
-          (cd "$GITHUB_WORKSPACE/output" && shasum -a 256 0.0.5.ipa > SHA256.txt)
+          (cd "$stage" && ditto -c -k --norsrc --keepParent Payload "$GITHUB_WORKSPACE/output/0.0.6.ipa")
+          unzip -t "$GITHUB_WORKSPACE/output/0.0.6.ipa" > /dev/null
+          (cd "$GITHUB_WORKSPACE/output" && shasum -a 256 0.0.6.ipa > SHA256.txt)
           git -C upstream diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
       - name: Upload build diagnostics
         if: always()
@@ -240,7 +286,7 @@ jobs:
       - name: Upload test IPA
         uses: actions/upload-artifact@v4
         with:
-          name: legacy-runner-0.0.5
-          path: output/0.0.5.ipa
+          name: legacy-runner-0.0.6
+          path: output/0.0.6.ipa
           if-no-files-found: error
           retention-days: 3
