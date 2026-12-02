@@ -103,7 +103,7 @@ jobs:
                       let is_string: bool = msg![env; key isKindOfClass:string_class];
                       if is_string {
                           let mut units = Vec::new();
-                          ns_string::for_each_code_unit(env, key, |unit| {
+                          ns_string::for_each_code_unit(env, key, |_, unit| {
                               if units.len() < 256 {
                                   units.push(unit);
                               }
