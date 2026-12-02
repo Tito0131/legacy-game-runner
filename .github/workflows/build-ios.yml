@@ -102,7 +102,7 @@ jobs:
           exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$dst/Info.plist")
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$dst/Info.plist" | tee "$GITHUB_WORKSPACE/output/bundle.txt"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$dst/Info.plist")" = org.legacygamerunner.compat
-          lipo -verify_arch arm64 "$dst/$exe"
+          lipo "$dst/$exe" -verify_arch arm64
           file "$dst/$exe" | tee -a "$GITHUB_WORKSPACE/output/bundle.txt"
           # Ad-hoc signing preserves the requested entitlement metadata for a local re-signer.
           # It is NOT a valid personal provisioning signature.
