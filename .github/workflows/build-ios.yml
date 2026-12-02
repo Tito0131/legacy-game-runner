@@ -1,4 +1,4 @@
-name: Legacy Game Runner 0.0.8
+name: Legacy Game Runner 0.0.9
 on:
   workflow_dispatch:
     inputs:
@@ -524,7 +524,7 @@ jobs:
 
           # Diagnostics are development defaults, independent of a recreated user file.
           # Existing user options still take precedence, as before.
-          replace('src/lib.rs', '    let user_options_path = paths::user_data_base_path().join(paths::user_options_file());', '''    echo!("Legacy Game Runner development build 0.0.8");
+          replace('src/lib.rs', '    let user_options_path = paths::user_data_base_path().join(paths::user_options_file());', '''    echo!("Legacy Game Runner development build 0.0.9");
               if app_id == "com.gamevil.zenonia2" {
                   apply_options(
                       &b"com.gamevil.zenonia2: --dump=linking-info --dump-file=ZENONIA2-Compatibility.txt\\n"[..],
@@ -535,6 +535,735 @@ jobs:
           print('Applied five graphics exports, UIColor stroke support and development diagnostics')
           PYGRAPHICS
           git diff --check
+      - name: Apply offline compatibility expansion and regression preflight
+        working-directory: upstream
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PYCOMPAT' | tee "$GITHUB_WORKSPACE/output/compatibility-preflight.txt"
+          from pathlib import Path
+          import subprocess
+
+          # Verify pristine upstream blobs even for files already modified by 0.0.8.
+          expected = {
+              'src/frameworks/core_graphics/cg_color.rs':'6c3ca11098c405a6b42dc2913e1c137c2a21822f',
+              'src/frameworks/core_graphics/cg_context.rs':'470e78d6e7bb7e63e54db778885764b6603a138c',
+              'src/frameworks/core_graphics/cg_bitmap_context.rs':'d18801fb9ce15166c54d10b397b2da6e0f36633d',
+              'src/frameworks/core_animation/ca_layer.rs':'4ba3b321cb83fbdfac1fca86eed89335cdc6f8ea',
+              'src/frameworks/core_animation/animation.rs':'2ffd2cfb16884bf917cb18bd85bc3514e9e94327',
+              'src/frameworks/core_animation/composition.rs':'f263eac331e1ab36b4ee93894836cd2a9a0fc533',
+              'src/frameworks/uikit/ui_color.rs':'ca4893698b1ad80db0e3b0939197ff7bbd84340c',
+              'src/frameworks/uikit/ui_view.rs':'7848e6f742a591457e7a4ee26cb0bec2bfa71ea2',
+              'src/frameworks/uikit/ui_view/ui_control/ui_text_field.rs':'e5ff56aab58f164ab23eb3872c238227d99485b5',
+              'src/frameworks/uikit/ui_view/ui_web_view.rs':'4efc7906066137800cbee214a752ca0656278c4e',
+              'src/frameworks/foundation.rs':'89874f643d7321440f303c87c5b10eb293c7d8ad',
+              'src/objc.rs':'b346ffb491e3eb6e88a7006eccbc92912ce632f3',
+              'src/libc.rs':'0d87f1cbec97f273156dd75fa2624b23b5db6926',
+              'src/libc/arpa/inet.rs':'5c47d33a36c5ada68fb940975c6d7220f4019113',
+              'src/environment.rs':'e0e942922df236362c95d74610b5cbf4514c95d5',
+              'src/dyld.rs':'32c3258174cb3c97937c4b052369fef31ad0348f',
+              'src/lib.rs':'e1d23fbfc92705dc0e8fd6cf49ae7e554c752bcc',
+          }
+          for path, sha in expected.items():
+              actual = subprocess.check_output(['git','rev-parse','HEAD:'+path],text=True).strip()
+              if actual != sha:
+                  raise SystemExit(f'0.0.9 source mismatch {path}: {actual}')
+
+          def replace(path, old, new, count=1):
+              p = Path(path)
+              s = p.read_text()
+              if s.count(old) != count:
+                  raise SystemExit(f'0.0.9 patch mismatch {path}: {old[:100]!r} expected {count} found {s.count(old)}')
+              p.write_text(s.replace(old,new))
+
+          color = 'src/frameworks/core_graphics/cg_color.rs'
+          replace(color, 'use std::ops::{Add, Mul, Sub};', 'use std::ops::{Add, Mul, Sub};\nuse std::rc::Rc;')
+          replace(color, '#[derive(Copy, Clone)]\npub struct CGColorHostObject {', '''// Immutable premultiplied RGBA tile, shared by colors, contexts and layers.
+          // No guest pointers are stored in the tile, so Rust reference counting owns it.
+          pub struct LegacyPattern {
+              pub width: u32,
+              pub height: u32,
+              pub scale: f32,
+              pub pixels: Vec<u8>,
+          }
+          impl LegacyPattern {
+              pub fn pixel(&self, x: f32, y: f32) -> [u8; 4] {
+                  let px = (x * self.scale).floor().rem_euclid(self.width as f32) as usize;
+                  let py = (y * self.scale).floor().rem_euclid(self.height as f32) as usize;
+                  let i = (py.min(self.height as usize - 1) * self.width as usize
+                      + px.min(self.width as usize - 1)) * 4;
+                  self.pixels[i..i + 4].try_into().unwrap()
+              }
+              pub fn straight_rgba(&self, x: f32, y: f32, opacity: f32) -> (f32, f32, f32, f32) {
+                  let [r,g,b,a] = self.pixel(x,y);
+                  if a == 0 { return (0.0, 0.0, 0.0, 0.0); }
+                  let alpha = a as f32;
+                  ((r as f32 / alpha).min(1.0), (g as f32 / alpha).min(1.0),
+                   (b as f32 / alpha).min(1.0), alpha / 255.0 * opacity)
+              }
+              // Produce a bounded background bitmap only when its cache key changes.
+              pub fn raster(&self, width: u32, height: u32, origin_x: f32, origin_y: f32,
+                            points_w: f32, points_h: f32) -> Vec<u8> {
+                  let mut pixels = Vec::with_capacity(width as usize * height as usize * 4);
+                  for y in 0..height {
+                      let sy = origin_y + (y as f32 + 0.5) * points_h / height as f32;
+                      for x in 0..width {
+                          let sx = origin_x + (x as f32 + 0.5) * points_w / width as f32;
+                          pixels.extend_from_slice(&self.pixel(sx, sy));
+                      }
+                  }
+                  pixels
+              }
+          }
+
+          pub struct CGColorHostObject {''')
+          replace(color, '    pub components: MutPtr<CGFloat>,\n}', '''    pub components: MutPtr<CGFloat>,
+              pub pattern: Option<Rc<LegacyPattern>>,
+          }
+          impl Clone for CGColorHostObject {
+              fn clone(&self) -> Self {
+                  Self {
+                      color_space_name: self.color_space_name, r: self.r, g: self.g,
+                      b: self.b, a: self.a, components: Ptr::null(), pattern: self.pattern.clone(),
+                  }
+              }
+          }''')
+          # Arithmetic is used only for ordinary solid-color animation. Pattern animations
+          # are handled discretely below, avoiding interpolating image pointers.
+          replace(color, '            components: Ptr::null(),\n        }', '            components: Ptr::null(),\n            pattern: None,\n        }', 3)
+          replace(color, '        components: Ptr::null(),\n    });', '        components: Ptr::null(),\n        pattern: None,\n    });')
+          replace(color, '    let host_obj = *env.objc.borrow::<CGColorHostObject>(color);', '    let host_obj = env.objc.borrow::<CGColorHostObject>(color);')
+          # Copy scalar values before allocating: the old pointer must still be returned
+          # if it already exists; cloned colors deliberately do not share it.
+          replace(color, '    let components: MutPtr<CGFloat> = env.mem.alloc(4 * 4).cast();\n    for (i, value) in [host_obj.r, host_obj.g, host_obj.b, host_obj.a]', '    let values = [host_obj.r, host_obj.g, host_obj.b, host_obj.a];\n    let components: MutPtr<CGFloat> = env.mem.alloc(4 * 4).cast();\n    for (i, value) in values')
+          replace(color, '    to_rgba(&env.objc, a) == to_rgba(&env.objc, b)', '''    if a == b { return true; }
+              if a.is_null() || b.is_null() { return false; }
+              let a_color = env.objc.borrow::<CGColorHostObject>(a);
+              let b_color = env.objc.borrow::<CGColorHostObject>(b);
+              match (&a_color.pattern, &b_color.pattern) {
+                  (Some(a), Some(b)) => Rc::ptr_eq(a,b) && a_color.a == b_color.a,
+                  (None, None) => to_rgba(&env.objc, a) == to_rgba(&env.objc, b),
+                  _ => false,
+              }''')
+          replace(color, '/// Shortcut for use by `UIColor`\npub fn to_rgba', '''pub fn from_pattern(env: &mut Environment, pattern: Rc<LegacyPattern>, alpha: f32) -> CGColorRef {
+              let (r,g,b,_) = pattern.straight_rgba(0.0, 0.0, 1.0);
+              let host_obj = Box::new(CGColorHostObject {
+                  color_space_name: kCGColorSpaceGenericRGB, r, g, b, a: alpha,
+                  components: Ptr::null(), pattern: Some(pattern),
+              });
+              let class = env.objc.get_known_class("_touchHLE_CGColor", &mut env.mem);
+              env.objc.alloc_object(class, host_obj, &mut env.mem)
+          }
+
+          pub fn pattern(objc: &ObjC, color: CGColorRef) -> Option<(Rc<LegacyPattern>, f32)> {
+              if color.is_null() { return None; }
+              let host = objc.borrow::<CGColorHostObject>(color);
+              host.pattern.as_ref().map(|p| (p.clone(), host.a))
+          }
+
+          /// Shortcut for use by `UIColor`
+          pub fn to_rgba''')
+
+          ui = 'src/frameworks/uikit/ui_color.rs'
+          replace(ui, 'use crate::frameworks::core_graphics::cg_context::{CGContextSetRGBFillColor, CGContextSetRGBStrokeColor};', 'use crate::frameworks::core_graphics::cg_context::{CGContextSetFillColorWithColor, CGContextSetStrokeColorWithColor};\nuse crate::frameworks::core_graphics::cg_image::{self, CGImageRef};\nuse std::rc::Rc;')
+          replace(ui, '- (id)initWithCGColor:(CGColorRef)cg_color {', '''+ (id)colorWithPatternImage:(id)image {
+              let new: id = msg![env; this alloc];
+              let new: id = msg![env; new initWithPatternImage:image];
+              autorelease(env, new)
+          }
+
+          - (id)initWithPatternImage:(id)image {
+              // The source UIImage can be released immediately; the immutable tile owns
+              // its bytes independently and is shared across subsequent layer copies.
+              let cg_image: CGImageRef = msg![env; image CGImage];
+              if cg_image == nil {
+                  crate::objc::release(env, this);
+                  return nil;
+              }
+              let scale: CGFloat = msg![env; image scale];
+              let source = cg_image::borrow_image(&env.objc, cg_image);
+              let (width, height) = source.dimensions();
+              if width == 0 || height == 0 || width as u64 * height as u64 > 4 * 1024 * 1024 {
+                  log!("Legacy Game Runner: invalid or oversized pattern image");
+                  crate::objc::release(env, this);
+                  return nil;
+              }
+              let pattern = Rc::new(cg_color::LegacyPattern {
+                  width, height, scale: if scale.is_finite() && scale > 0.0 { scale } else { 1.0 },
+                  pixels: source.pixels().to_vec(),
+              });
+              let new_color = cg_color::from_pattern(env, pattern, 1.0);
+              let old = std::mem::replace(&mut env.objc.borrow_mut::<UIColorHostObject>(this).cg_color, new_color);
+              CGColorRelease(env, old);
+              this
+          }
+
+          - (id)initWithCGColor:(CGColorRef)cg_color {''')
+          replace(ui, '    let (r_, g_, b_, a_) = cg_color::to_rgba(&env.objc, color);', '    if cg_color::pattern(&env.objc, color).is_some() { return false; }\n    let (r_, g_, b_, a_) = cg_color::to_rgba(&env.objc, color);')
+          for component in ['r','g','b','a']:
+              replace(ui, f'    env.mem.write({component}, {component}_);', f'    if !{component}.is_null() {{ env.mem.write({component}, {component}_); }}')
+          replace(ui, '    let (r, g, b, a) = get_rgba(&env.objc, this);\n    CGContextSetRGBFillColor(env, context, r, g, b, a);', '    let color = env.objc.borrow::<UIColorHostObject>(this).cg_color;\n    if color != nil { CGContextSetFillColorWithColor(env, context, color); }')
+          replace(ui, '    let (r, g, b, a) = get_rgba(&env.objc, this);\n    CGContextSetRGBStrokeColor(env, context, r, g, b, a);', '    let color = env.objc.borrow::<UIColorHostObject>(this).cg_color;\n    if color != nil { CGContextSetStrokeColorWithColor(env, context, color); }')
+          replace(ui, '    let (r, g, b, _) = get_rgba(&env.objc, this);', '''    let cg_color = env.objc.borrow::<UIColorHostObject>(this).cg_color;
+              if let Some((pattern, _)) = cg_color::pattern(&env.objc, cg_color) {
+                  let color = cg_color::from_pattern(env, pattern, a);
+                  let result: id = msg_class![env; UIColor colorWithCGColor:color];
+                  CGColorRelease(env, color);
+                  return result;
+              }
+              let (r, g, b, _) = get_rgba(&env.objc, this);''')
+
+          replace('src/frameworks/uikit/ui_view.rs', '    let cg_color: CGColorRef = msg![env; layer backgroundColor];\n    msg_class![env; UIColor colorWithCGColor:cg_color]', '    let cg_color: CGColorRef = msg![env; layer backgroundColor];\n    if cg_color == nil { return nil; }\n    msg_class![env; UIColor colorWithCGColor:cg_color]')
+
+          # Layer presentation copies must retain the tile but never share a guest
+          # CGColorGetComponents allocation (which would otherwise be double-freed).
+          layer = 'src/frameworks/core_animation/ca_layer.rs'
+          replace(layer, 'if let Some(bg_color) = env.objc.borrow::<CALayerHostObject>(this).background_color {', 'if let Some(bg_color) = env.objc.borrow::<CALayerHostObject>(this).background_color.clone() {')
+          replace(layer, 'Some(*env.objc.borrow::<CGColorHostObject>(new_color_ref))','Some(env.objc.borrow::<CGColorHostObject>(new_color_ref).clone())')
+          replace(layer, '    host_object.background_color = new_color;\n    if is_implicit_animation_enabled(env, this) && old_color_ref != nil && new_color_ref != nil {', '''    host_object.background_color = new_color;
+              // Image patterns are discrete, not interpolable RGBA colors.
+              if crate::frameworks::core_graphics::cg_color::pattern(&env.objc, old_color_ref).is_none()
+                  && crate::frameworks::core_graphics::cg_color::pattern(&env.objc, new_color_ref).is_none()
+                  && is_implicit_animation_enabled(env, this) && old_color_ref != nil && new_color_ref != nil {''')
+          animation = 'src/frameworks/core_animation/animation.rs'
+          replace(animation, '|obj| *env.objc.borrow::<CGColorHostObject>(obj)', '|obj| env.objc.borrow::<CGColorHostObject>(obj).clone()', 3)
+          replace(animation, '                presentation.background_color,\n                from_value,', '                presentation.background_color.clone(),\n                from_value,')
+          # The existing helper requires Copy; match on owned values once and clone
+          # only when a value must be reused. All previous numeric/geometric callers
+          # keep their original behavior.
+          replace(animation, """    T: Copy + Sub<Output = T>,
+          {
+              if from_value.is_some() && to_value.is_some() && by_value.is_some() {
+                  panic!("Cannot specify all three of fromValue, toValue, and byValue");
+              } else if let (Some(from_value), Some(to_value)) = (from_value, to_value) {
+                  let by_value = to_value - from_value.to_owned();
+                  (from_value, by_value)
+              } else if let (Some(from_value), Some(by_value)) = (from_value, by_value) {
+                  (from_value.to_owned(), by_value.to_owned())
+              } else if let (Some(to_value), Some(by_value)) = (to_value, by_value) {
+                  let from_value = to_value - by_value;
+                  (from_value, by_value.to_owned())
+              } else if let Some(from_value) = from_value {
+                  let by_value = current_value.unwrap() - from_value;
+                  (from_value.to_owned(), by_value)
+              } else if let Some(to_value) = to_value {
+                  let from_value = current_value.unwrap();
+                  let by_value = to_value - from_value;
+                  (from_value.to_owned(), by_value)
+              } else if let Some(by_value) = by_value {
+                  let from_value = current_value.unwrap();
+                  (from_value.to_owned(), by_value.to_owned())
+              } else {
+                  // TODO: All properties are nil. Interpolates between the previous
+                  // value of keyPath in the target layer’s presentation layer and the
+                  // current value of keyPath in the target layer’s presentation layer.
+                  unimplemented!()
+              }
+          }""", """    T: Clone + Sub<Output = T>,
+          {
+              match (from_value, to_value, by_value) {
+                  (Some(_), Some(_), Some(_)) => panic!("Cannot specify all three of fromValue, toValue, and byValue"),
+                  (Some(from), Some(to), None) => (from.clone(), to - from),
+                  (Some(from), None, Some(by)) => (from, by),
+                  (None, Some(to), Some(by)) => (to - by.clone(), by),
+                  (Some(from), None, None) => (from.clone(), current_value.unwrap() - from),
+                  (None, Some(to), None) => {
+                      let from = current_value.unwrap();
+                      (from.clone(), to - from)
+                  }
+                  (None, None, Some(by)) => (current_value.unwrap(), by),
+                  (None, None, None) => unimplemented!(),
+              }
+          }""")
+          replace(animation, '            let (from_value, by_value) = get_from_and_by_values(\n                presentation.background_color.clone(),', '''            if [&from_value, &to_value, &by_value, &presentation.background_color]
+                          .iter().any(|value| value.as_ref().is_some_and(|color| color.pattern.is_some())) {
+                          if interpolation_amount >= 1.0 {
+                              if let Some(color) = to_value { presentation.background_color = Some(color); }
+                          } else if let Some(color) = from_value { presentation.background_color = Some(color); }
+                          return;
+                      }
+                      let (from_value, by_value) = get_from_and_by_values(
+                          presentation.background_color.clone(),''')
+
+          composition = 'src/frameworks/core_animation/composition.rs'
+          replace(composition, 'use crate::frameworks::core_graphics::cg_color::CGColorHostObject;', 'use crate::frameworks::core_graphics::cg_color::LegacyPattern;\nuse std::rc::Rc;')
+          replace(composition, '    misc_gl_objects: Option<MiscGlObjects>,', '''    misc_gl_objects: Option<MiscGlObjects>,
+              // Bounded LRU; GL textures are explicitly deleted on eviction. A weak
+              // reference avoids extending the life of the original tile unnecessarily.
+              pattern_textures: Vec<PatternTexture>,''')
+          replace(composition, '    let have_background = if let Some(background_color) = host_obj.background_color {', '''    let have_background = if let Some(background_color) = host_obj.background_color.as_ref() {
+                  if let Some(pattern) = background_color.pattern.as_ref() {
+                      draw_pattern_background(gles.as_mut(), &mut env.framework_state.core_animation.composition,
+                          pattern, host_obj.bounds, opacity * background_color.a)
+                  } else {''')
+          replace(composition, '        let CGColorHostObject { r, g, b, a, .. } = background_color;', '        let (r,g,b,a) = (background_color.r, background_color.g, background_color.b, background_color.a);')
+          replace(composition, '        true\n    } else {\n        false\n    };\n\n    let need_texture', '        true\n        }\n    } else {\n        false\n    };\n\n    let need_texture')
+          replace(composition, 'unsafe fn upload_rgba8_pixels(gles: &mut dyn GLES, pixels: &[u8], dimensions: (u32, u32)) {', '''struct PatternTexture {
+              pattern: std::rc::Weak<LegacyPattern>,
+              bounds: CGRect,
+              width: u32,
+              height: u32,
+              texture: GLuint,
+          }
+
+          unsafe fn draw_pattern_background(gles: &mut dyn GLES, state: &mut State,
+                                            pattern: &Rc<LegacyPattern>, bounds: CGRect, opacity: f32) -> bool {
+              let (w,h) = (bounds.size.width, bounds.size.height);
+              if !w.is_finite() || !h.is_finite() || w <= 0.0 || h <= 0.0 || opacity <= 0.0 { return false; }
+              // Legacy iPhone game bounds are normally 480x320. Limit unusually large
+              // views to 1024 pixels per axis; at most four 4 MiB POT textures are cached.
+              let width = w.ceil().clamp(1.0, 1024.0) as u32;
+              let height = h.ceil().clamp(1.0, 1024.0) as u32;
+              let key = Rc::downgrade(pattern);
+              let mut index = 0;
+              while index < state.pattern_textures.len() {
+                  if state.pattern_textures[index].pattern.strong_count() == 0 {
+                      let stale = state.pattern_textures.remove(index);
+                      gles.DeleteTextures(1, &stale.texture);
+                  } else { index += 1; }
+              }
+              let entry = if let Some(i) = state.pattern_textures.iter().position(|entry|
+                  entry.pattern.ptr_eq(&key) && entry.bounds == bounds) {
+                  state.pattern_textures.remove(i)
+              } else {
+                  let texture = if state.pattern_textures.len() >= 4 {
+                      state.pattern_textures.remove(0).texture
+                  } else {
+                      let mut texture = 0;
+                      gles.GenTextures(1, &mut texture);
+                      texture
+                  };
+                  gles.BindTexture(gles11::TEXTURE_2D, texture);
+                  let pixels = pattern.raster(width, height, bounds.origin.x, bounds.origin.y, w, h);
+                  upload_rgba8_pixels(gles, &pixels, (width,height));
+                  PatternTexture { pattern: key, bounds, width, height, texture }
+              };
+              let (pw, ph) = to_pot_texture_dim(entry.width, entry.height);
+              let u = entry.width as f32 / pw as f32;
+              let v = entry.height as f32 / ph as f32;
+              gles.BindTexture(gles11::TEXTURE_2D, entry.texture);
+              state.pattern_textures.push(entry);
+              let misc = state.misc_gl_objects.as_ref().unwrap();
+              gles.Color4f(opacity, opacity, opacity, opacity);
+              gles.Enable(gles11::BLEND);
+              gles.BlendFunc(gles11::ONE, gles11::ONE_MINUS_SRC_ALPHA);
+              gles.Enable(gles11::TEXTURE_2D);
+              gles.EnableClientState(gles11::VERTEX_ARRAY);
+              gles.BindBuffer(gles11::ARRAY_BUFFER, misc.basic_square_buffer);
+              gles.VertexPointer(2, gles11::FLOAT, 0, 0 as *const GLvoid);
+              gles.EnableClientState(gles11::TEXTURE_COORD_ARRAY);
+              gles.BindBuffer(gles11::ARRAY_BUFFER, 0);
+              // Same top-to-bottom row orientation as ordinary UIImage contents.
+              let uv: [f32;8] = [0.0,v, 0.0,0.0, u,v, u,0.0];
+              gles.TexCoordPointer(2, gles11::FLOAT, 0, uv.as_ptr() as *const GLvoid);
+              gles.DrawElements(gles11::TRIANGLES, SQUARE_INDICES.len() as _, gles11::UNSIGNED_BYTE, 0 as *const GLvoid);
+              true
+          }
+
+          unsafe fn upload_rgba8_pixels(gles: &mut dyn GLES, pixels: &[u8], dimensions: (u32, u32)) {''')
+
+          # Pattern drawing state: keep a shared immutable image and its global alpha,
+          # restoring it with the ordinary graphics state and clearing on solid setters.
+          context = 'src/frameworks/core_graphics/cg_context.rs'
+          replace(context, 'use super::cg_color::CGColorRef;', 'use super::cg_color::{CGColorRef, LegacyPattern};')
+          replace(context, '    Option<Rc<tiny_skia::Mask>>,          // clip\n);', '''    Option<Rc<tiny_skia::Mask>>,          // clip
+              Option<(Rc<LegacyPattern>, f32)>,    // pattern fill
+              Option<(Rc<LegacyPattern>, f32)>,    // pattern stroke
+          );''')
+          replace(context, '    pub(super) rgb_stroke_color: (CGFloat, CGFloat, CGFloat, CGFloat),', '''    pub(super) rgb_stroke_color: (CGFloat, CGFloat, CGFloat, CGFloat),
+              pub(super) fill_pattern: Option<(Rc<LegacyPattern>, f32)>,
+              pub(super) stroke_pattern: Option<(Rc<LegacyPattern>, f32)>,''')
+          for channel, n in [('fill',3),('stroke',2)]:
+              replace(context, f'''    env.objc
+                  .borrow_mut::<CGContextHostObject>(context)
+                  .rgb_{channel}_color = color;''', f'''    let host = env.objc.borrow_mut::<CGContextHostObject>(context);
+              host.rgb_{channel}_color = color;
+              host.{channel}_pattern = None;''', n)
+          replace(context, '''fn CGContextSetFillColorWithColor(env: &mut Environment, context: CGContextRef, color: CGColorRef) {
+              let (r, g, b, a) = cg_color::to_rgba(&env.objc, color);
+              CGContextSetRGBFillColor(env, context, r, g, b, a)
+          }''', '''pub fn CGContextSetFillColorWithColor(env: &mut Environment, context: CGContextRef, color: CGColorRef) {
+              let (r, g, b, a) = cg_color::to_rgba(&env.objc, color);
+              CGContextSetRGBFillColor(env, context, r, g, b, a);
+              let pattern = cg_color::pattern(&env.objc, color);
+              env.objc.borrow_mut::<CGContextHostObject>(context).fill_pattern = pattern;
+          }''')
+          replace(context, '''fn CGContextSetStrokeColorWithColor(
+              env: &mut Environment,
+              context: CGContextRef,
+              color: CGColorRef,
+          ) {
+              let (r, g, b, a) = cg_color::to_rgba(&env.objc, color);
+              CGContextSetRGBStrokeColor(env, context, r, g, b, a)
+          }''', '''pub fn CGContextSetStrokeColorWithColor(
+              env: &mut Environment,
+              context: CGContextRef,
+              color: CGColorRef,
+          ) {
+              let (r, g, b, a) = cg_color::to_rgba(&env.objc, color);
+              CGContextSetRGBStrokeColor(env, context, r, g, b, a);
+              let pattern = cg_color::pattern(&env.objc, color);
+              env.objc.borrow_mut::<CGContextHostObject>(context).stroke_pattern = pattern;
+          }''')
+          replace(context, '        host_obj.clip.clone(),\n    ));', '        host_obj.clip.clone(),\n        host_obj.fill_pattern.clone(),\n        host_obj.stroke_pattern.clone(),\n    ));')
+          replace(context, '    host_obj.clip = state.9;', '    host_obj.clip = state.9;\n    host_obj.fill_pattern = state.10;\n    host_obj.stroke_pattern = state.11;')
+          replace(context, '    let old_fill = host.rgb_fill_color;\n    let old_blend', '    let old_fill = host.rgb_fill_color;\n    let old_pattern = host.fill_pattern.clone();\n    host.fill_pattern = host.stroke_pattern.clone();\n    let old_blend')
+          replace(context, '    host.rgb_fill_color = old_fill;\n    host.blend_mode', '    host.rgb_fill_color = old_fill;\n    host.fill_pattern = old_pattern;\n    host.blend_mode')
+          bitmap = 'src/frameworks/core_graphics/cg_bitmap_context.rs'
+          replace(bitmap, '        rgb_stroke_color: (0.0, 0.0, 0.0, 0.0),', '        rgb_stroke_color: (0.0, 0.0, 0.0, 0.0),\n        fill_pattern: None,\n        stroke_pattern: None,')
+          replace(bitmap, '''    // TODO: correct anti-aliasing
+              for ((x, y), _) in drawer.iter_transformed_pixels(rect) {
+                  drawer.put_pixel((x, y), color, /* blend: */ !clear)
+              }''', '''    // TODO: correct anti-aliasing
+              let pattern = if clear { None } else { env.objc.borrow::<CGContextHostObject>(context).fill_pattern.clone() };
+              for ((x, y), (u,v)) in drawer.iter_transformed_pixels(rect) {
+                  let color = if let Some((pattern, alpha)) = &pattern {
+                      drawer.color_for_drawing(pattern.straight_rgba(rect.origin.x + u * rect.size.width,
+                          rect.origin.y + v * rect.size.height, *alpha))
+                  } else { color };
+                  drawer.put_pixel((x, y), color, /* blend: */ !clear)
+              }''')
+          replace(bitmap, '''    let color = drawer.rgb_fill_color();
+
+              for ((x, y), (u, v)) in drawer.iter_transformed_pixels(rect) {''', '''    let color = drawer.rgb_fill_color();
+              let pattern = env.objc.borrow::<CGContextHostObject>(context).fill_pattern.clone();
+
+              for ((x, y), (u, v)) in drawer.iter_transformed_pixels(rect) {''')
+          replace(bitmap, '''        if dx_sqr + dy_sqr <= 1.0 {
+                      drawer.put_pixel((x, y), color, /* blend: */ true)''', '''        if dx_sqr + dy_sqr <= 1.0 {
+                      let color = if let Some((pattern, alpha)) = &pattern {
+                          drawer.color_for_drawing(pattern.straight_rgba(rect.origin.x + u * rect.size.width,
+                              rect.origin.y + v * rect.size.height, *alpha))
+                      } else { color };
+                      drawer.put_pixel((x, y), color, /* blend: */ true)''')
+          replace(bitmap, '    let (transform, line_width, line_cap, stroke_color) = (', '    let pattern = if stroke { host_obj.stroke_pattern.clone() } else { host_obj.fill_pattern.clone() };\n    let (transform, line_width, line_cap, stroke_color) = (')
+          replace(bitmap, '    drawer.fill_mask(&mask, color);\n}', '''    if let Some((pattern, alpha)) = pattern {
+                  let inverse = transform.invert();
+                  let width = mask.width() as usize;
+                  for (i, &coverage) in mask.data().iter().enumerate() {
+                      if coverage == 0 { continue; }
+                      let (x,y) = ((i % width) as i32, (i / width) as i32);
+                      let p = inverse.apply_to_point(CGPoint { x: x as f32 + 0.5, y: y as f32 + 0.5 });
+                      let color = drawer.color_for_drawing(pattern.straight_rgba(p.x,p.y,alpha));
+                      let color = drawer.with_coverage(color, coverage);
+                      drawer.put_pixel((x,y), color, true);
+                  }
+              } else { drawer.fill_mask(&mask, color); }
+          }''')
+
+          # Keep UITextField traits as real round-trippable properties. Host keyboard
+          # presentation still uses the upstream SDL/iOS implementation.
+          field = 'src/frameworks/uikit/ui_view/ui_control/ui_text_field.rs'
+          replace(field, '    text_label: id,\n}', '''    text_label: id,
+              keyboard_type: UIKeyboardType,
+              return_key_type: UIReturnKeyType,
+              autocapitalization_type: UITextAutocapitalizationType,
+          }''')
+          replace(field, '            text_label: nil,\n', '''            text_label: nil,
+                      keyboard_type: 0,
+                      return_key_type: 0,
+                      autocapitalization_type: 2, // sentences
+          ''')
+          for method,ty,member,key in [('KeyboardType','UIKeyboardType','keyboard_type','UIKeyboardType'),('ReturnKeyType','UIReturnKeyType','return_key_type','UIReturnKeyType'),('AutocapitalizationType','UITextAutocapitalizationType','autocapitalization_type','UIAutocapitalizationType')]:
+              getter = method[0].lower()+method[1:]
+              replace(field, f'''- (())set{method}:({ty})type_ {{
+              todo_objc_setter!(this, type_);
+          }}''', f'''- ({ty}){getter} {{
+              env.objc.borrow::<UITextFieldHostObject>(this).{member}
+          }}
+          - (())set{method}:({ty})type_ {{
+              env.objc.borrow_mut::<UITextFieldHostObject>(this).{member} = type_;
+          }}''')
+              replace(field, '    // TODO: actual decoding of properties', f'''    let key = ns_string::get_static_str(env, "{key}");
+              if msg![env; coder containsValueForKey:key] {{
+                  let value: {ty} = msg![env; coder decodeIntegerForKey:key];
+                  () = msg![env; this set{method}:value];
+              }}
+              // TODO: actual decoding of properties''')
+          webview = 'src/frameworks/uikit/ui_view/ui_web_view.rs'
+          replace(webview, '    loading: bool,\n', '    loading: bool,\n    scales_page_to_fit: bool,\n')
+          replace(webview, '- (())setScalesPageToFit:(bool)_scales {}', '''- (bool)scalesPageToFit {
+              env.objc.borrow::<UIWebViewHostObject>(this).scales_page_to_fit
+          }
+          - (())setScalesPageToFit:(bool)scales {
+              // Preserve requested property; actual viewport scaling remains upstream.
+              env.objc.borrow_mut::<UIWebViewHostObject>(this).scales_page_to_fit = scales;
+          }''')
+          replace(webview, '    let this: id = msg_super![env; this initWithCoder:coder];\n    add_scroll_view(env, this);', '''    let this: id = msg_super![env; this initWithCoder:coder];
+              let key = get_static_str(env, "UIScalesPageToFit");
+              if msg![env; coder containsValueForKey:key] {
+                  let scales: bool = msg![env; coder decodeBoolForKey:key];
+                  () = msg![env; this setScalesPageToFit:scales];
+              }
+              add_scroll_view(env, this);''')
+
+          # Compiler-generated enumeration failure path should raise the genuine
+          # Objective-C exception, rather than silently continue a mutated iteration.
+          objc = 'src/objc.rs'
+          replace(objc, 'const FUNCTIONS: FunctionExports = &[', '''fn objc_enumerationMutation(env: &mut crate::Environment, _object: id) {
+              use crate::frameworks::foundation::ns_string::get_static_str;
+              let name = get_static_str(env, "NSGenericException");
+              let reason = get_static_str(env, "Collection was mutated while being enumerated");
+              let exception: id = msg_class![env; NSException exceptionWithName:name reason:reason userInfo:nil];
+              objc_exception_throw(env, exception);
+          }
+
+          const FUNCTIONS: FunctionExports = &[''')
+          replace(objc, '    export_c_func!(objc_copyStruct(_, _, _, _, _)),', '    export_c_func!(objc_copyStruct(_, _, _, _, _)),\n    export_c_func!(objc_enumerationMutation(_)),')
+
+          # Bounded offline numeric formatting: exact integer types, decimal grouping,
+          # common locale separators, percent and scientific. Store legacy configuration.
+          formatter = Path('src/frameworks/foundation/ns_number_formatter.rs')
+          if formatter.exists(): raise SystemExit('Unexpected existing NSNumberFormatter')
+          formatter.write_text('''/*
+           * This Source Code Form is subject to the terms of the Mozilla Public
+           * License, v. 2.0. If a copy of the MPL was not distributed with this
+           * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+           */
+          //! Basic offline NSNumberFormatter for legacy game interfaces.
+          use super::{NSInteger, ns_string::{from_rust_string, to_rust_string}};
+          use crate::mem::ConstPtr;
+          use crate::objc::{autorelease, id, msg, msg_class, nil, objc_classes, release, retain,
+                            ClassExports, HostObject, NSZonePtr};
+
+          #[derive(Default)]
+          struct Formatter { locale: id, style: NSInteger, behavior: NSInteger }
+          impl HostObject for Formatter {}
+
+          fn group_integer(s: &str, sep: char) -> String {
+              let (sign, digits) = if let Some(d) = s.strip_prefix('-') { ("-", d) } else { ("", s) };
+              let mut result = String::from(sign);
+              for (i,c) in digits.chars().enumerate() {
+                  if i > 0 && (digits.len() - i) % 3 == 0 { result.push(sep); }
+                  result.push(c);
+              }
+              result
+          }
+          fn localize(s: &str, group: bool, sep: char, decimal: char) -> String {
+              let (whole, fraction) = s.split_once('.').unwrap_or((s,""));
+              let mut result = if group { group_integer(whole, sep) } else { whole.to_owned() };
+              if !fraction.is_empty() { result.push(decimal); result.push_str(fraction); }
+              result
+          }
+
+          pub const CLASSES: ClassExports = objc_classes! {
+          (env, this, _cmd);
+          @implementation NSNumberFormatter: NSObject
+          + (id)allocWithZone:(NSZonePtr)_zone {
+              env.objc.alloc_object(this, Box::<Formatter>::default(), &mut env.mem)
+          }
+          - (())dealloc {
+              let locale = env.objc.borrow::<Formatter>(this).locale;
+              release(env, locale);
+              env.objc.dealloc_object(this, &mut env.mem)
+          }
+          - (id)locale {
+              let locale = env.objc.borrow::<Formatter>(this).locale;
+              if locale == nil { msg_class![env; NSLocale currentLocale] } else { locale }
+          }
+          - (())setLocale:(id)locale {
+              retain(env, locale);
+              let old = std::mem::replace(&mut env.objc.borrow_mut::<Formatter>(this).locale, locale);
+              release(env, old);
+          }
+          - (NSInteger)numberStyle { env.objc.borrow::<Formatter>(this).style }
+          - (())setNumberStyle:(NSInteger)style { env.objc.borrow_mut::<Formatter>(this).style = style; }
+          - (NSInteger)formatterBehavior { env.objc.borrow::<Formatter>(this).behavior }
+          - (())setFormatterBehavior:(NSInteger)behavior { env.objc.borrow_mut::<Formatter>(this).behavior = behavior; }
+          - (id)stringFromNumber:(id)number {
+              if number == nil { return nil; }
+              let style = env.objc.borrow::<Formatter>(this).style;
+              let locale: id = msg![env; this locale];
+              let identifier: id = msg![env; locale localeIdentifier];
+              let locale = if identifier == nil { String::new() } else { to_rust_string(env,identifier).into_owned() };
+              let lang = locale.split(|c| c == '_' || c == '-').next().unwrap_or("");
+              let (sep, decimal) = match lang { "de" | "es" | "it" | "pt" => ('.',','), "fr" | "ru" => ('\\u{00a0}',','), _ => (',','.') };
+              let ty: ConstPtr<u8> = msg![env; number objCType];
+              let tag = env.mem.read(ty);
+              let is_float = tag == b'f' || tag == b'd';
+              let val: f64 = msg![env; number doubleValue];
+              let raw = if style == 3 { format!("{:.0}",val * 100.0) }
+                  else if style == 4 { format!("{:E}",val) }
+                  else if style == 2 { format!("{:.2}",val) }
+                  else if is_float && val.is_finite() {
+                      let raw = if style == 1 { format!("{:.3}",val) } else { format!("{:.0}",val) };
+                      if raw.contains('.') { raw.trim_end_matches('0').trim_end_matches('.').to_owned() } else { raw }
+                  } else if is_float { val.to_string() }
+                  else if tag == b'Q' { let n: u64 = msg![env; number unsignedLongLongValue]; n.to_string() }
+                  else { let n: i64 = msg![env; number longLongValue]; n.to_string() };
+              let output = if !val.is_finite() || style == 4 { raw }
+                  else if style == 3 { format!("{}%", localize(&raw,true,sep,decimal)) }
+                  else if style == 2 {
+                      // Currency support is intentionally limited to common locales.
+                      let text = localize(&raw,true,sep,decimal);
+                      match lang { "de" | "fr" | "es" | "it" | "pt" => format!("{} €",text),
+                          "ja" => format!("¥{}",text), "ko" => format!("₩{}",text),
+                          _ if locale.contains("GB") => format!("£{}",text), _ => format!("${}",text) }
+                  } else { localize(&raw,style == 1,sep,decimal) };
+              let result = from_rust_string(env, output);
+              autorelease(env,result)
+          }
+          @end
+          };
+          ''')
+          foundation = 'src/frameworks/foundation.rs'
+          replace(foundation, 'pub mod ns_notification;', 'pub mod ns_notification;\npub mod ns_number_formatter;')
+          replace(foundation, '        ns_notification::CLASSES,', '        ns_notification::CLASSES,\n        ns_number_formatter::CLASSES,')
+
+
+          # inet_ntoa is a pure address-to-text conversion; it does not permit networking.
+          # The fixed 16-byte buffer is scoped to the emulated process and reused.
+          inet = 'src/libc/arpa/inet.rs'
+          replace(inet, 'fn inet_addr(env: &mut Environment, str: ConstPtr<u8>) -> in_addr_t {', '''
+          fn inet_ntoa(env: &mut Environment, address: u32) -> ConstPtr<u8> {
+              let buffer = match env.libc_state.inet_ntoa_buffer {
+                  Some(buffer) => buffer,
+                  None => {
+                      let buffer: MutPtr<u8> = env.mem.alloc(16).cast();
+                      env.libc_state.inet_ntoa_buffer = Some(buffer);
+                      buffer
+                  }
+              };
+              let string = Ipv4Addr::from(address.to_le_bytes()).to_string();
+              let len = string.len() as GuestUSize;
+              env.mem.bytes_at_mut(buffer, len).copy_from_slice(string.as_bytes());
+              env.mem.write(buffer + len, 0u8);
+              buffer.cast_const()
+          }
+
+          fn inet_addr(env: &mut Environment, str: ConstPtr<u8>) -> in_addr_t {''')
+          replace(inet, '    export_c_func!(inet_addr(_)),', '    export_c_func!(inet_addr(_)),\n    export_c_func!(inet_ntoa(_)),')
+          replace('src/libc.rs', '    netdb: netdb::State,', '    netdb: netdb::State,\n    inet_ntoa_buffer: Option<crate::mem::MutPtr<u8>>,')
+
+          # Retain all user options except networking for the offline-only target.
+          replace('src/lib.rs', '    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {\n        Environment::new(', '''    if app_id == "com.gamevil.zenonia2" {
+                  options.network_access = false;
+                  options.dumping_options.linking_info = true;
+                  options.dumping_file = paths::user_data_base_path().join("ZENONIA2-Compatibility.txt");
+              }
+              let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                  Environment::new(''')
+          # Diagnostics must not stop the game if the Documents directory is unwritable
+          # or a binary has no symbol-stub section. Leave unrelated errors visible.
+          replace('src/environment.rs', '''        if env.options.dumping_options.any() {
+                      env.dump_file =
+                          Some(std::fs::File::create(&env.options.dumping_file).map_err(|e| e.to_string())?);
+                  }''', '''        if env.options.dumping_options.any() {
+                      match std::fs::File::create(&env.options.dumping_file) {
+                          Ok(file) => env.dump_file = Some(file),
+                          Err(error) => log!("Legacy Game Runner: diagnostic output unavailable: {}", error),
+                      }
+                  }''')
+          replace('src/environment.rs', '''        if env.options.dumping_options.linking_info {
+                      let file = env.dump_file.as_mut().unwrap();
+                      env.objc.dump_classes(file).unwrap();
+                      env.dyld.dump_lazy_symbols(&env.bins, file).unwrap();
+                      env.objc
+                          .dump_selectors(&env.bins[0], &env.mem, file)
+                          .unwrap();
+                  }''', '''        if env.options.dumping_options.linking_info {
+                      if let Some(file) = env.dump_file.as_mut() {
+                          let result = env.objc.dump_classes(file)
+                              .and_then(|_| env.dyld.dump_lazy_symbols(&env.bins, file))
+                              .and_then(|_| env.objc.dump_selectors(&env.bins[0], &env.mem, file));
+                          if let Err(error) = result {
+                              log!("Legacy Game Runner: incomplete compatibility report: {}", error);
+                          }
+                      }
+                  }''')
+          replace('src/dyld.rs', '''        // Guest binary is always bin 0.
+                  let stubs = bins[0].get_section(SectionType::SymbolStubs).unwrap();
+                  let info = stubs.dyld_indirect_symbol_info.as_ref().unwrap();''', '''        // Guest binary is always bin 0. Some games have no lazy stubs.
+                  let Some(info) = bins[0].get_section(SectionType::SymbolStubs)
+                      .and_then(|stubs| stubs.dyld_indirect_symbol_info.as_ref()) else {
+                      writeln!(file, "{{ \\"object\\": \\"lazy_symbols\\", \\"symbols\\": [] }}")?;
+                      return Ok(());
+                  };''')
+
+          # Preflight checks cover the actual patched source and retained functionality.
+          checks = {
+              'src/frameworks/foundation/ns_dictionary.rs':['NSInvalidArgumentException'],
+              'src/frameworks/foundation/ns_user_defaults.rs':['Legacy Game Runner: NSUserDefaults nil value; removing key'],
+              'src/frameworks/foundation/ns_string.rs':['stringByReplacingCharactersInRange:'],
+              'src/frameworks/uikit/ui_view/ui_scroll_view.rs':['setContentOffset:(CGPoint)offset animated:'],
+              'src/frameworks/uikit.rs':['ui_view::ui_progress_view::CLASSES'],
+              'src/frameworks/uikit/ui_graphics.rs':['export_c_func!(UIRectFrame(_))','export_c_func!(UIGraphicsBeginImageContext(_))','export_c_func!(UIGraphicsEndImageContext())','export_c_func!(UIGraphicsGetImageFromCurrentImageContext())'],
+              'src/frameworks/uikit/ui_image.rs':['export_c_func!(UIImagePNGRepresentation(_))'],
+              'src/frameworks/uikit/ui_color.rs':['initWithPatternImage:(id)image'],
+              'src/frameworks/core_animation/composition.rs':['draw_pattern_background','pattern_textures'],
+              'src/frameworks/foundation.rs':['ns_number_formatter::CLASSES'],
+              'src/objc.rs':['export_c_func!(objc_enumerationMutation(_))'],
+              'src/libc/arpa/inet.rs':['export_c_func!(inet_ntoa(_))'],
+              'src/lib.rs':['Legacy Game Runner development build 0.0.9','--dump=linking-info --dump-file=ZENONIA2-Compatibility.txt'],
+          }
+          for path, needles in checks.items():
+              content = Path(path).read_text()
+              for needle in needles:
+                  if needle not in content: raise SystemExit(f'Regression preflight failed: {path}: {needle}')
+          print('0.0.9 compatibility preflight passed: pattern rendering, numeric formatting, input traits, collection exception, prior patches')
+
+          # Test the exact pure-Rust helpers used by the compiled engine without building
+          # a second copy of the emulator or downloading test libraries.
+          import os
+          pattern_source = Path(color).read_text()
+          pattern_start = pattern_source.index('pub struct LegacyPattern {')
+          pattern_end = pattern_source.index('\npub struct CGColorHostObject {', pattern_start)
+          formatter_source = formatter.read_text()
+          formatter_start = formatter_source.index('fn group_integer(')
+          formatter_end = formatter_source.index('\npub const CLASSES:', formatter_start)
+          tests = r'''
+          #[test]
+          fn repeats_non_power_of_two_tile() {
+              let p = LegacyPattern { width: 3, height: 2, scale: 1.0,
+                  pixels: vec![255,0,0,255, 0,255,0,255, 0,0,255,255,
+                               0,0,0,0, 64,32,0,128, 255,255,255,255] };
+              assert_eq!(p.pixel(0.0,0.0), [255,0,0,255]);
+              assert_eq!(p.pixel(3.0,2.0), [255,0,0,255]);
+              assert_eq!(p.pixel(-1.0,-1.0), [255,255,255,255]);
+              let r = p.raster(7,5,0.0,0.0,7.0,5.0);
+              assert_eq!(r.len(), 7*5*4);
+              for y in 0..5 { for x in 0..7 {
+                  let i=(y*7+x)*4;
+                  assert_eq!(&r[i..i+4], &p.pixel(x as f32,y as f32));
+              }}
+              let (r,g,b,a)=p.straight_rgba(1.0,1.0,0.5);
+              assert!((r-0.5).abs()<1e-6 && (g-0.25).abs()<1e-6 && b==0.0);
+              assert!((a-64.0/255.0).abs()<1e-6);
+              assert_eq!(p.straight_rgba(0.0,1.0,1.0),(0.0,0.0,0.0,0.0));
+          }
+          #[test]
+          fn scale_and_phase() {
+              let p=LegacyPattern { width: 2,height: 1,scale: 2.0,
+                  pixels: vec![255,0,0,255,0,255,0,255] };
+              assert_eq!(p.pixel(0.0,0.0),[255,0,0,255]);
+              assert_eq!(p.pixel(0.5,0.0),[0,255,0,255]);
+              assert_eq!(p.pixel(1.0,0.0),[255,0,0,255]);
+              assert_eq!(p.raster(2,1,0.5,0.0,1.0,0.5),vec![0,255,0,255,255,0,0,255]);
+          }
+          #[test]
+          fn grouping_and_localization() {
+              for (raw,expected) in [("0","0"),("123","123"),("1234","1,234"),
+                  ("-1234567","-1,234,567"),("18446744073709551615","18,446,744,073,709,551,615")] {
+                  assert_eq!(group_integer(raw,','),expected);
+              }
+              assert_eq!(localize("-1234.25",true,'.',','),"-1.234,25");
+              assert_eq!(localize("1234.25",false,',','.'),"1234.25");
+          }
+          #[test]
+          fn ipv4_guest_byte_order() {
+              for bytes in [[0,0,0,0],[127,0,0,1],[192,168,1,1],[255,255,255,255]] {
+                  let addr=u32::from_le_bytes(bytes);
+                  assert_eq!(std::net::Ipv4Addr::from(addr.to_le_bytes()).octets(),bytes);
+              }
+          }
+          '''
+          Path(os.environ['RUNNER_TEMP'], 'legacy_compatibility_tests.rs').write_text(
+              pattern_source[pattern_start:pattern_end] + '\n' + formatter_source[formatter_start:formatter_end] + '\n' + tests)
+          PYCOMPAT
+          git add -N src/frameworks/foundation/ns_number_formatter.rs
+          git diff --check
+          rustc --edition=2021 --test "$RUNNER_TEMP/legacy_compatibility_tests.rs" -o "$RUNNER_TEMP/legacy_compatibility_tests"
+          "$RUNNER_TEMP/legacy_compatibility_tests" | tee -a "$GITHUB_WORKSPACE/output/compatibility-preflight.txt"
       - name: Compile ARM64 iPhone application
         working-directory: upstream
         shell: bash
@@ -567,9 +1296,9 @@ jobs:
           # Ad-hoc signing preserves entitlement metadata for a local re-signer.
           codesign --force --sign - --entitlements upstream/iphone/iDared32bit/iDared32bit.entitlements "$dst"
           codesign -d --entitlements :- "$dst" > "$GITHUB_WORKSPACE/output/requested-entitlements.plist" 2>> "$GITHUB_WORKSPACE/output/bundle.txt"
-          (cd "$stage" && ditto -c -k --norsrc --keepParent Payload "$GITHUB_WORKSPACE/output/0.0.8.ipa")
-          unzip -t "$GITHUB_WORKSPACE/output/0.0.8.ipa" > /dev/null
-          (cd "$GITHUB_WORKSPACE/output" && shasum -a 256 0.0.8.ipa > SHA256.txt)
+          (cd "$stage" && ditto -c -k --norsrc --keepParent Payload "$GITHUB_WORKSPACE/output/0.0.9.ipa")
+          unzip -t "$GITHUB_WORKSPACE/output/0.0.9.ipa" > /dev/null
+          (cd "$GITHUB_WORKSPACE/output" && shasum -a 256 0.0.9.ipa > SHA256.txt)
           git -C upstream diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
       - name: Upload build diagnostics
         if: always()
@@ -586,7 +1315,7 @@ jobs:
       - name: Upload test IPA
         uses: actions/upload-artifact@v4
         with:
-          name: legacy-runner-0.0.8
-          path: output/0.0.8.ipa
+          name: legacy-runner-0.0.9
+          path: output/0.0.9.ipa
           if-no-files-found: error
           retention-days: 3
