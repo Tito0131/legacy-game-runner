@@ -12,7 +12,7 @@ permissions:
 jobs:
   build:
     if: github.event.repository.private == false
-    runs-on: macos-15-intel
+    runs-on: macos-26
     timeout-minutes: 60
     env:
       CMAKE_POLICY_VERSION_MINIMUM: '3.5'
@@ -22,7 +22,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sudo xcode-select -s /Applications/Xcode_26.3.app
           mkdir -p "$GITHUB_WORKSPACE/output"
           xcodebuild -version | tee "$GITHUB_WORKSPACE/output/toolchain.txt"
           xcrun --sdk iphoneos --show-sdk-version | tee -a "$GITHUB_WORKSPACE/output/toolchain.txt"
@@ -103,7 +102,7 @@ jobs:
                       let is_string: bool = msg![env; key isKindOfClass:string_class];
                       if is_string {
                           let mut units = Vec::new();
-                          ns_string::for_each_code_unit(env, key, |_, unit| {
+                          ns_string::for_each_code_unit(env, key, |unit| {
                               if units.len() < 256 {
                                   units.push(unit);
                               }
