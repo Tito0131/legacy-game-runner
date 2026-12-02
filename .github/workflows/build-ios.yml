@@ -1,4 +1,4 @@
-name: Legacy Game Runner 0.0.9.1
+name: Legacy Game Runner 0.0.10
 on:
   workflow_dispatch:
     inputs:
@@ -27,8 +27,8 @@ jobs:
           xcodebuild -version | tee "$GITHUB_WORKSPACE/output/toolchain.txt"
           xcrun --sdk iphoneos --show-sdk-version | tee -a "$GITHUB_WORKSPACE/output/toolchain.txt"
           command -v cmake || brew install cmake
-          rustup toolchain install stable --profile minimal --target aarch64-apple-ios
-          rustup default stable
+          rustup toolchain install 1.100.1 --profile minimal --target aarch64-apple-ios
+          rustup default 1.100.1
           rustc --version | tee -a "$GITHUB_WORKSPACE/output/toolchain.txt"
           cmake --version | tee -a "$GITHUB_WORKSPACE/output/toolchain.txt"
           git init upstream
@@ -524,7 +524,7 @@ jobs:
 
           # Diagnostics are development defaults, independent of a recreated user file.
           # Existing user options still take precedence, as before.
-          replace('src/lib.rs', '    let user_options_path = paths::user_data_base_path().join(paths::user_options_file());', '''    echo!("Legacy Game Runner development build 0.0.9.1");
+          replace('src/lib.rs', '    let user_options_path = paths::user_data_base_path().join(paths::user_options_file());', '''    echo!("Legacy Game Runner development build 0.0.10");
               if app_id == "com.gamevil.zenonia2" {
                   apply_options(
                       &b"com.gamevil.zenonia2: --dump=linking-info --dump-file=ZENONIA2-Compatibility.txt\\n"[..],
@@ -567,13 +567,13 @@ jobs:
           for path, sha in expected.items():
               actual = subprocess.check_output(['git','rev-parse','HEAD:'+path],text=True).strip()
               if actual != sha:
-                  raise SystemExit(f'0.0.9.1 source mismatch {path}: {actual}')
+                  raise SystemExit(f'0.0.10 source mismatch {path}: {actual}')
 
           def replace(path, old, new, count=1):
               p = Path(path)
               s = p.read_text()
               if s.count(old) != count:
-                  raise SystemExit(f'0.0.9.1 patch mismatch {path}: {old[:100]!r} expected {count} found {s.count(old)}')
+                  raise SystemExit(f'0.0.10 patch mismatch {path}: {old[:100]!r} expected {count} found {s.count(old)}')
               p.write_text(s.replace(old,new))
 
           color = 'src/frameworks/core_graphics/cg_color.rs'
@@ -1196,7 +1196,7 @@ jobs:
               'src/frameworks/foundation.rs':['ns_number_formatter::CLASSES'],
               'src/objc.rs':['export_c_func!(objc_enumerationMutation(_))'],
               'src/libc/arpa/inet.rs':['export_c_func!(inet_ntoa(_))'],
-              'src/lib.rs':['Legacy Game Runner development build 0.0.9.1','--dump=linking-info --dump-file=ZENONIA2-Compatibility.txt'],
+              'src/lib.rs':['Legacy Game Runner development build 0.0.10','--dump=linking-info --dump-file=ZENONIA2-Compatibility.txt'],
           }
           for path, needles in checks.items():
               content = Path(path).read_text()
@@ -1210,7 +1210,7 @@ jobs:
               if line.startswith('+') and not line.startswith('+++'):
                   if re.search(r'=>\s*(?:log|log_dbg|log_no_panic|echo|echo_no_panic)!\s*\(', line[1:]):
                       raise SystemExit(f'Logging macro must use a block in a match arm: {line}')
-          print('0.0.9.1 compatibility preflight passed: pattern rendering, numeric formatting, input traits, collection exception, prior patches')
+          print('0.0.10 compatibility preflight passed: pattern rendering, numeric formatting, input traits, collection exception, prior patches')
 
           # Test the exact pure-Rust helpers used by the compiled engine without building
           # a second copy of the emulator or downloading test libraries.
@@ -1275,6 +1275,346 @@ jobs:
           git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
           rustc --edition=2021 --test "$RUNNER_TEMP/legacy_compatibility_tests.rs" -o "$RUNNER_TEMP/legacy_compatibility_tests"
           "$RUNNER_TEMP/legacy_compatibility_tests" | tee -a "$GITHUB_WORKSPACE/output/compatibility-preflight.txt"
+      - name: Apply gameplay accuracy and lifecycle support
+        working-directory: upstream
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PYLIFECYCLE' | tee -a "$GITHUB_WORKSPACE/output/compatibility-preflight.txt"
+          from pathlib import Path
+          import subprocess
+
+          # Compare the pinned pristine sources, not already patched working files.
+          expected = {
+              'src/options.rs':'7f13c7f79d8b4c40a5606419775ba6e7c557350f',
+              'src/window.rs':'d3d02ff700e95823d9eedb285eba5273a04d16a4',
+              'src/frameworks/uikit.rs':'c578f3be3a4bab0e6776271e84d18e1f0beddb51',
+              'src/frameworks/uikit/ui_application.rs':'643c848a38c9465a936674a48a4fdcaa0e1d3a41',
+              'src/frameworks/uikit/ui_touch.rs':'550499a76ff788fa92b56368bffbec42e7ae66ae',
+              'src/frameworks/uikit/ui_view/ui_control.rs':'6e01373891db7ed54b136baf6e072d3340b542db',
+              'src/audio/openal.rs':'872876fa799a5e40c9f02d60d2f24f205e5562ec',
+              'src/frameworks/opengles/eagl.rs':'e2b049d8e89737bedb0a6386386cc12fbe1c33df',
+              'src/frameworks/core_animation/composition.rs':'f263eac331e1ab36b4ee93894836cd2a9a0fc533',
+              'src/lib.rs':'e1d23fbfc92705dc0e8fd6cf49ae7e554c752bcc',
+          }
+          for path, sha in expected.items():
+              actual = subprocess.check_output(['git','rev-parse','HEAD:'+path],text=True).strip()
+              if actual != sha:
+                  raise SystemExit(f'0.0.10 upstream mismatch {path}: {actual}')
+
+          def replace(path, old, new, count=1):
+              p=Path(path); s=p.read_text()
+              if s.count(old)!=count:
+                  raise SystemExit(f'0.0.10 patch mismatch {path}: {old[:100]!r}, expected {count}, found {s.count(old)}')
+              p.write_text(s.replace(old,new))
+
+          options='src/options.rs'
+          replace(options,'    pub fps_limit: Option<f64>,','''    pub fps_limit: Option<f64>,
+              // Per-game opt-in; other titles retain upstream lifecycle and filtering.
+              pub legacy_suspend_on_background: bool,
+              pub legacy_nearest_present: bool,''')
+          replace(options,'            force_composition: false,','''            legacy_suspend_on_background: false,
+                      legacy_nearest_present: false,
+                      force_composition: false,''')
+          replace(options,'        } else if arg == "--force-composition" {','''        } else if arg == "--legacy-suspend-on-background" {
+                      self.legacy_suspend_on_background = true;
+                  } else if arg == "--legacy-exit-on-background" {
+                      self.legacy_suspend_on_background = false;
+                  } else if arg == "--legacy-nearest-filter" {
+                      self.legacy_nearest_present = true;
+                  } else if arg == "--legacy-linear-filter" {
+                      self.legacy_nearest_present = false;
+                  } else if arg == "--force-composition" {''')
+          replace('src/lib.rs','com.gamevil.zenonia2: --dump=linking-info --dump-file=ZENONIA2-Compatibility.txt',
+              'com.gamevil.zenonia2: --dump=linking-info --dump-file=ZENONIA2-Compatibility.txt --scale-hack=2 --fps-limit=30 --legacy-suspend-on-background --legacy-nearest-filter')
+          # Existing user and CLI options still take precedence for visuals and lifecycle.
+          # Offline enforcement and diagnostic output remain in the prior patch.
+          replace('src/lib.rs','        options.network_access = false;', '''        options.network_access = false;
+                  echo!("Legacy Game Runner gameplay profile: fps={:?}, scale={}, suspend={}, nearest={}",
+                      options.fps_limit, options.scale_hack.get(), options.legacy_suspend_on_background,
+                      options.legacy_nearest_present);''')
+
+          # Only change final-frame presentation. Never override the game's texture sampler.
+          eagl='src/frameworks/opengles/eagl.rs'
+          replace(eagl,'unsafe fn present_renderbuffer(env: &mut Environment, _context: id) {','''unsafe fn present_renderbuffer(env: &mut Environment, _context: id) {
+              let use_nearest = env.options.legacy_nearest_present;
+              let presentation_filter = if use_nearest {
+                  gles11::NEAREST
+              } else {
+                  gles11::LINEAR
+              };''')
+          replace(eagl,'''    gles.TexParameteri(
+                  gles11::TEXTURE_2D,
+                  gles11::TEXTURE_MIN_FILTER,
+                  gles11::LINEAR as _,
+              );
+
+              // Clean up the framebuffer object''','''    gles.TexParameteri(
+                  gles11::TEXTURE_2D,
+                  gles11::TEXTURE_MIN_FILTER,
+                  presentation_filter as _,
+              );
+              if use_nearest {
+                  gles.TexParameteri(gles11::TEXTURE_2D, gles11::TEXTURE_MAG_FILTER, presentation_filter as _);
+              }
+
+              // Clean up the framebuffer object''')
+          # The temporary texture is deleted after presentation. The composited path uses
+          # its own final framebuffer texture. Leave individual UIKit layers unchanged.
+          comp='src/frameworks/core_animation/composition.rs'
+          replace(comp,'''            gles.TexParameteri(
+                          gles11::TEXTURE_2D,
+                          gles11::TEXTURE_MIN_FILTER,
+                          gles11::LINEAR as _,
+                      );
+                      gles.TexParameteri(
+                          gles11::TEXTURE_2D,
+                          gles11::TEXTURE_MAG_FILTER,
+                          gles11::LINEAR as _,
+                      );
+
+                      // iOS and PowerVR''','''            let presentation_filter = if env.options.legacy_nearest_present {
+                          gles11::NEAREST
+                      } else {
+                          gles11::LINEAR
+                      };
+                      gles.TexParameteri(
+                          gles11::TEXTURE_2D,
+                          gles11::TEXTURE_MIN_FILTER,
+                          presentation_filter as _,
+                      );
+                      gles.TexParameteri(
+                          gles11::TEXTURE_2D,
+                          gles11::TEXTURE_MAG_FILTER,
+                          presentation_filter as _,
+                      );
+
+                      // iOS and PowerVR''')
+
+          # Pause the actual host mixer, not alcSuspendContext (an upstream no-op).
+          audio='src/audio/openal.rs'
+          replace(audio,'    next_context_id: u32,\n}', '''    next_context_id: u32,
+              legacy_suspended: bool,
+          }''')
+          replace(audio,'            next_context_id: 1,','''            next_context_id: 1,
+                      legacy_suspended: false,''')
+          replace(audio,'''        let channels = self.out_channels.max(1);
+                  let frames = out.len() / channels;''','''        // Silence output without advancing any playing or queued source.
+                  if self.legacy_suspended {
+                      return;
+                  }
+                  let channels = self.out_channels.max(1);
+                  let frames = out.len() / channels;''')
+          replace(audio,'impl OpenALManager {\n    pub fn new(','''impl OpenALManager {
+              pub fn set_legacy_suspended(&self, suspended: bool) {
+                  self.mixer.lock().unwrap().legacy_suspended = suspended;
+              }
+
+              pub fn new(''')
+
+          # Window polling is normally stopped when the background event is received.
+          # While suspended, pump only native events on the main/parent stack; do not
+          # schedule guest threads, process queued touch events, or call OpenGL.
+          window='src/window.rs'
+          replace(window,'''    /// Pop an event from the queue (in FIFO order, except for high priority
+              /// events)
+              pub fn pop_event''','''    /// Wait for the host to become active, with guest execution parked.
+              /// Called on the parent stack only, after the UIKit lifecycle callbacks.
+              pub fn wait_for_legacy_foreground(&mut self) -> bool {
+                  assert!(self.on_main_stack);
+                  self.event_queue.clear();
+                  self.home_button_press = None;
+                  self.controller_back_held_since = None;
+                  self.stick_active = false;
+                  self.dpad_state = DpadState { left: false, right: false, up: false, down: false, active: false };
+                  self.virtual_cursor_last = None;
+                  self.virtual_cursor_last_unsticky = None;
+                  self.virtual_accelerometer_last = None;
+                  // SDL_PollEvent services the native event pump. A short sleep prevents
+                  // spinning while the OS is transitioning or the screen is locked.
+                  loop {
+                      use sdl2::event::Event as E;
+                      match self.event_pump.poll_event() {
+                          Some(E::AppDidEnterForeground { .. }) => {
+                              self.enable_event_polling = true;
+                              self.last_polled = Instant::now() - Duration::from_secs(1);
+                              return true;
+                          }
+                          Some(E::AppTerminating { .. }) | Some(E::Quit { .. }) => return false,
+                          Some(_) => {}, // discard stale background input / duplicate events
+                          None => std::thread::sleep(Duration::from_millis(25)),
+                      }
+                  }
+              }
+
+              /// Pop an event from the queue (in FIFO order, except for high priority
+              /// events)
+              pub fn pop_event''')
+
+          # Cancel active touch tracking without manufacturing an inside-button release.
+          touch='src/frameworks/uikit/ui_touch.rs'
+          replace(touch,'pub const UITouchPhaseEnded: UITouchPhase = 3;','''pub const UITouchPhaseEnded: UITouchPhase = 3;
+          pub const UITouchPhaseCancelled: UITouchPhase = 4;''')
+          replace(touch,'Event::TouchesUp(map) => handle_touches_up(env, map),','Event::TouchesUp(map) => handle_touches_up(env, map, false),')
+          replace(touch,'fn handle_touches_up(env: &mut Environment, map: HashMap<FingerId, Coords>) {','''pub(super) fn cancel_all_touches(env: &mut Environment) {
+              let map: HashMap<FingerId, Coords> = env.framework_state.uikit.ui_touch.current_touches
+                  .iter().map(|(&finger, &touch)| {
+                      let location = env.objc.borrow::<UITouchHostObject>(touch).location;
+                      (finger, (location.x, location.y))
+                  }).collect();
+              if map.is_empty() { return; }
+              for &touch in env.framework_state.uikit.ui_touch.current_touches.values() {
+                  env.objc.borrow_mut::<UITouchHostObject>(touch).phase = UITouchPhaseStationary;
+              }
+              handle_touches_up(env, map, true);
+          }
+
+          fn handle_touches_up(env: &mut Environment, map: HashMap<FingerId, Coords>, cancelled: bool) {''')
+          replace(touch,'        host_object.phase = UITouchPhaseEnded;','        host_object.phase = if cancelled { UITouchPhaseCancelled } else { UITouchPhaseEnded };')
+          replace(touch,'        let _: () = msg![env; view touchesEnded:touches withEvent:event];','''        if cancelled && view != nil && env.objc.object_has_method_named(&env.mem, view, "touchesCancelled:withEvent:") {
+                      () = msg![env; view touchesCancelled:touches withEvent:event];
+                  } else {
+                      // Older custom responders may implement only touchesEnded. End
+                      // tracking in that case with the cancelled touch phase.
+                      () = msg![env; view touchesEnded:touches withEvent:event];
+                  }''')
+          control='src/frameworks/uikit/ui_view/ui_control.rs'
+          replace(control,'const UIControlEventTouchUpOutside: UIControlEvents = 1 << 7;','''const UIControlEventTouchUpOutside: UIControlEvents = 1 << 7;
+          const UIControlEventTouchCancel: UIControlEvents = 1 << 8;''')
+          replace(control,'- (())addTarget:(id)target\n', '''- (())touchesCancelled:(id)touches withEvent:(id)event {
+              let tracked = env.objc.borrow::<UIControlHostObject>(this).tracked_touch;
+              if tracked == nil || !msg![env; touches containsObject:tracked] {
+                  return;
+              }
+              // Clear tracking before calling any guest hooks, which may be re-entrant.
+              let host = env.objc.borrow_mut::<UIControlHostObject>(this);
+              host.tracked_touch = nil;
+              host.tracking = false;
+              () = msg![env; this cancelTrackingWithEvent:event];
+              () = msg![env; this setHighlighted:false];
+              send_actions(env, this, event, UIControlEventTouchCancel);
+              release(env, tracked);
+          }
+
+          - (())addTarget:(id)target
+          ''')
+
+          # Explicit UIApplication state and genuine lifecycle notification ordering.
+          app='src/frameworks/uikit/ui_application.rs'
+          replace(app,'    pub(super) status_bar_hidden: bool,','''    pub(super) status_bar_hidden: bool,
+              legacy_application_state: NSInteger,''')
+          replace(app,'''- (NSInteger)applicationState { // UIApplicationState
+              // UIApplicationStateActive: games never run in the background here.
+              0
+          }''','''- (NSInteger)applicationState { // UIApplicationState
+              env.framework_state.uikit.ui_application.legacy_application_state
+          }''')
+          replace(app,'/// Tell the app it\'s about to quit and then exit.','''// Send the delegate callback and the matching NSNotification in one pool.
+          fn notify_legacy_lifecycle(env: &mut Environment, phase: u8) {
+              let (state, selector, notification) = match phase {
+                  0 => (1, "applicationWillResignActive:", UIApplicationWillResignActiveNotification),
+                  1 => (2, "applicationDidEnterBackground:", UIApplicationDidEnterBackgroundNotification),
+                  2 => (1, "applicationWillEnterForeground:", UIApplicationWillEnterForegroundNotification),
+                  3 => (0, "applicationDidBecomeActive:", UIApplicationDidBecomeActiveNotification),
+                  _ => unreachable!(),
+              };
+              env.framework_state.uikit.ui_application.legacy_application_state = state;
+              let ui_application: id = msg_class![env; UIApplication sharedApplication];
+              if ui_application == nil { return; }
+              let pool: id = msg_class![env; NSAutoreleasePool new];
+              let delegate: id = msg![env; ui_application delegate];
+              if delegate != nil && env.objc.object_has_method_named(&env.mem, delegate, selector) {
+                  match phase {
+                      0 => { () = msg![env; delegate applicationWillResignActive:ui_application]; }
+                      1 => { () = msg![env; delegate applicationDidEnterBackground:ui_application]; }
+                      2 => { () = msg![env; delegate applicationWillEnterForeground:ui_application]; }
+                      3 => { () = msg![env; delegate applicationDidBecomeActive:ui_application]; }
+                      _ => unreachable!(),
+                  }
+              }
+              let center: id = msg_class![env; NSNotificationCenter defaultCenter];
+              let name = get_static_str(env, notification);
+              () = msg![env; center postNotificationName:name object:ui_application userInfo:nil];
+              let _: () = msg![env; pool drain];
+          }
+
+          pub(super) fn suspend_legacy_game(env: &mut Environment) {
+              if env.framework_state.uikit.ui_application.legacy_application_state != 0 {
+                  return; // a nested run loop must not suspend again
+              }
+              log!("Legacy Game Runner: suspending game");
+              env.openal_manager.set_legacy_suspended(true);
+              notify_legacy_lifecycle(env, 0);
+              super::ui_touch::cancel_all_touches(env);
+              notify_legacy_lifecycle(env, 1);
+              // Save preferences after guest lifecycle handlers have run.
+              let pool: id = msg_class![env; NSAutoreleasePool new];
+              let defaults: id = msg_class![env; NSUserDefaults standardUserDefaults];
+              let synced: bool = msg![env; defaults synchronize];
+              let _: () = msg![env; pool drain];
+              log!("Legacy Game Runner: background preferences synchronized={}", synced);
+              let start = std::time::Instant::now();
+              let resumed = env.on_parent_stack_in_coroutine(|window, _| window.wait_for_legacy_foreground());
+              if !resumed {
+                  // The host is really terminating, unlike an ordinary app switch.
+                  exit(env);
+                  return;
+              }
+              notify_legacy_lifecycle(env, 2);
+              notify_legacy_lifecycle(env, 3);
+              env.openal_manager.set_legacy_suspended(false);
+              // NSTimer already skips missed repeating ticks, and EAGL's frame limiter
+              // bounds catch-up. Do not rewrite NSDate, wall clocks, or guest time APIs.
+              log!("Legacy Game Runner: resumed game after {:.2}s", start.elapsed().as_secs_f64());
+          }
+
+          /// Tell the app it's about to quit and then exit.''')
+          # Avoid duplicate resign on real termination after we have already suspended.
+          replace(app,'''        let delegate: id = msg![env; ui_application delegate];
+                  if env
+                      .objc
+                      .object_has_method_named(&env.mem, delegate, "applicationWillResignActive:")
+                  {
+                      () = msg![env; delegate applicationWillResignActive:ui_application];
+                  }
+
+                  let notif_name = get_static_str(env, UIApplicationWillResignActiveNotification);
+                  () = msg![env; center postNotificationName:notif_name object:ui_application userInfo:nil];''','''        if env.framework_state.uikit.ui_application.legacy_application_state == 0 {
+                      let delegate: id = msg![env; ui_application delegate];
+                      if env.objc.object_has_method_named(&env.mem, delegate, "applicationWillResignActive:") {
+                          () = msg![env; delegate applicationWillResignActive:ui_application];
+                      }
+                      let notif_name = get_static_str(env, UIApplicationWillResignActiveNotification);
+                      () = msg![env; center postNotificationName:notif_name object:ui_application userInfo:nil];
+                  }''')
+          replace('src/frameworks/uikit.rs','''            Event::AppWillResignActive => {
+                          // Getting this event''','''            Event::AppWillResignActive => {
+                          if cfg!(target_os = "ios") && !env.is_app_picker && env.options.legacy_suspend_on_background {
+                              ui_application::suspend_legacy_game(env);
+                              continue;
+                          }
+                          // Getting this event''')
+
+          # Check all the new paths before compiling, and guard the previous hotfix.
+          checks={
+              options:['legacy_suspend_on_background: false','--legacy-exit-on-background','--legacy-linear-filter'],
+              'src/lib.rs':['--scale-hack=2 --fps-limit=30','options.network_access = false','options.dumping_options.linking_info = true'],
+              app:['notify_legacy_lifecycle(env, 0);','notify_legacy_lifecycle(env, 3);','defaults synchronize','wait_for_legacy_foreground()'],
+              audio:['legacy_suspended: false','if self.legacy_suspended {','set_legacy_suspended'],
+              window:['Some(E::AppDidEnterForeground { .. })','Some(E::AppTerminating { .. })','self.enable_event_polling = true;'],
+              control:['UIControlEventTouchCancel','cancelTrackingWithEvent:event'],
+              touch:['UITouchPhaseCancelled','cancel_all_touches'],
+              eagl:['presentation_filter as _'],
+              comp:['presentation_filter as _','pattern_textures'],
+          }
+          for path, needles in checks.items():
+              content=Path(path).read_text()
+              for needle in needles:
+                  if needle not in content: raise SystemExit(f'0.0.10 regression: {path}: {needle}')
+          print('0.0.10 gameplay/lifecycle preflight passed')
+          PYLIFECYCLE
+          git diff --check
+          git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
       - name: Compile ARM64 iPhone application
         working-directory: upstream
         shell: bash
@@ -1302,14 +1642,17 @@ jobs:
           exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$dst/Info.plist")
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$dst/Info.plist" | tee "$GITHUB_WORKSPACE/output/bundle.txt"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$dst/Info.plist")" = org.legacygamerunner.compat
+          # Preserve the Files-app route for backing up Saves outside this sandbox.
+          test "$(/usr/libexec/PlistBuddy -c 'Print :UIFileSharingEnabled' "$dst/Info.plist")" = true
+          test "$(/usr/libexec/PlistBuddy -c 'Print :LSSupportsOpeningDocumentsInPlace' "$dst/Info.plist")" = true
           lipo "$dst/$exe" -verify_arch arm64
           file "$dst/$exe" | tee -a "$GITHUB_WORKSPACE/output/bundle.txt"
           # Ad-hoc signing preserves entitlement metadata for a local re-signer.
           codesign --force --sign - --entitlements upstream/iphone/iDared32bit/iDared32bit.entitlements "$dst"
           codesign -d --entitlements :- "$dst" > "$GITHUB_WORKSPACE/output/requested-entitlements.plist" 2>> "$GITHUB_WORKSPACE/output/bundle.txt"
-          (cd "$stage" && ditto -c -k --norsrc --keepParent Payload "$GITHUB_WORKSPACE/output/0.0.9.1.ipa")
-          unzip -t "$GITHUB_WORKSPACE/output/0.0.9.1.ipa" > /dev/null
-          (cd "$GITHUB_WORKSPACE/output" && shasum -a 256 0.0.9.1.ipa > SHA256.txt)
+          (cd "$stage" && ditto -c -k --norsrc --keepParent Payload "$GITHUB_WORKSPACE/output/0.0.10.ipa")
+          unzip -t "$GITHUB_WORKSPACE/output/0.0.10.ipa" > /dev/null
+          (cd "$GITHUB_WORKSPACE/output" && shasum -a 256 0.0.10.ipa > SHA256.txt)
           git -C upstream diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
       - name: Upload build diagnostics
         if: always()
@@ -1326,7 +1669,7 @@ jobs:
       - name: Upload test IPA
         uses: actions/upload-artifact@v4
         with:
-          name: legacy-runner-0.0.9.1
-          path: output/0.0.9.1.ipa
+          name: legacy-runner-0.0.10
+          path: output/0.0.10.ipa
           if-no-files-found: error
           retention-days: 3
