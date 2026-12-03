@@ -1,4 +1,4 @@
-name: RetrOS 0.0.11
+name: RetrOS 0.0.12
 on:
   workflow_dispatch:
     inputs:
@@ -3288,7 +3288,7 @@ jobs:
 
           # Diagnostics are development defaults, independent of a recreated user file.
           # Existing user options still take precedence, as before.
-          replace('src/lib.rs', '    let user_options_path = paths::user_data_base_path().join(paths::user_options_file());', '''    echo!("RetrOS development build 0.0.11");
+          replace('src/lib.rs', '    let user_options_path = paths::user_data_base_path().join(paths::user_options_file());', '''    echo!("RetrOS development build 0.0.12");
               if app_id == "com.gamevil.zenonia2" {
                   apply_options(
                       &b"com.gamevil.zenonia2: --dump=linking-info --dump-file=ZENONIA2-Compatibility.txt\\n"[..],
@@ -3331,13 +3331,13 @@ jobs:
           for path, sha in expected.items():
               actual = subprocess.check_output(['git','rev-parse','HEAD:'+path],text=True).strip()
               if actual != sha:
-                  raise SystemExit(f'0.0.11 source mismatch {path}: {actual}')
+                  raise SystemExit(f'0.0.12 source mismatch {path}: {actual}')
 
           def replace(path, old, new, count=1):
               p = Path(path)
               s = p.read_text()
               if s.count(old) != count:
-                  raise SystemExit(f'0.0.11 patch mismatch {path}: {old[:100]!r} expected {count} found {s.count(old)}')
+                  raise SystemExit(f'0.0.12 patch mismatch {path}: {old[:100]!r} expected {count} found {s.count(old)}')
               p.write_text(s.replace(old,new))
 
           color = 'src/frameworks/core_graphics/cg_color.rs'
@@ -3960,7 +3960,7 @@ jobs:
               'src/frameworks/foundation.rs':['ns_number_formatter::CLASSES'],
               'src/objc.rs':['export_c_func!(objc_enumerationMutation(_))'],
               'src/libc/arpa/inet.rs':['export_c_func!(inet_ntoa(_))'],
-              'src/lib.rs':['RetrOS development build 0.0.11','--dump=linking-info --dump-file=ZENONIA2-Compatibility.txt'],
+              'src/lib.rs':['RetrOS development build 0.0.12','--dump=linking-info --dump-file=ZENONIA2-Compatibility.txt'],
           }
           for path, needles in checks.items():
               content = Path(path).read_text()
@@ -3974,7 +3974,7 @@ jobs:
               if line.startswith('+') and not line.startswith('+++'):
                   if re.search(r'=>\s*(?:log|log_dbg|log_no_panic|echo|echo_no_panic)!\s*\(', line[1:]):
                       raise SystemExit(f'Logging macro must use a block in a match arm: {line}')
-          print('0.0.11 compatibility preflight passed: pattern rendering, numeric formatting, input traits, collection exception, prior patches')
+          print('0.0.12 compatibility preflight passed: pattern rendering, numeric formatting, input traits, collection exception, prior patches')
 
           # Test the exact pure-Rust helpers used by the compiled engine without building
           # a second copy of the emulator or downloading test libraries.
@@ -4064,12 +4064,12 @@ jobs:
           for path, sha in expected.items():
               actual = subprocess.check_output(['git','rev-parse','HEAD:'+path],text=True).strip()
               if actual != sha:
-                  raise SystemExit(f'0.0.11 upstream mismatch {path}: {actual}')
+                  raise SystemExit(f'0.0.12 upstream mismatch {path}: {actual}')
 
           def replace(path, old, new, count=1):
               p=Path(path); s=p.read_text()
               if s.count(old)!=count:
-                  raise SystemExit(f'0.0.11 patch mismatch {path}: {old[:100]!r}, expected {count}, found {s.count(old)}')
+                  raise SystemExit(f'0.0.12 patch mismatch {path}: {old[:100]!r}, expected {count}, found {s.count(old)}')
               p.write_text(s.replace(old,new))
 
           options='src/options.rs'
@@ -4374,8 +4374,8 @@ jobs:
           for path, needles in checks.items():
               content=Path(path).read_text()
               for needle in needles:
-                  if needle not in content: raise SystemExit(f'0.0.11 regression: {path}: {needle}')
-          print('0.0.11 gameplay/lifecycle preflight passed')
+                  if needle not in content: raise SystemExit(f'0.0.12 regression: {path}: {needle}')
+          print('0.0.12 gameplay/lifecycle preflight passed')
           PYLIFECYCLE
           git diff --check
           git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
@@ -4597,7 +4597,7 @@ jobs:
                           VStack(alignment: .leading, spacing: 2) {
                               Text("RetrOS").font(.system(size: 25, weight: .semibold))
                                   .foregroundColor(.white)
-                              Text("0.0.11 · Unofficial")
+                              Text("0.0.12 · Unofficial")
                                   .font(.system(size: 11, weight: .medium))
                                   .foregroundColor(Color(white: 0.60))
                           }
@@ -4653,7 +4653,26 @@ jobs:
           # Keep upstream credit visibly accessible and do not misrepresent the fork as official.
           replace(swift,'Text("iDared 32bit Website")','Text("Upstream iDared 32bit Website")')
           # Full grid replacement: preserve stable original Rust indexes for launching; edit via hold and drag.
-          grid=r'''struct IconGrid: View {
+          grid=r'''// The timeline exists only while the icon should wiggle. No repeatForever state survives Done.
+          private struct RetrOSWiggle: ViewModifier {
+              let active: Bool
+              let index: Int
+
+              @ViewBuilder func body(content: Content) -> some View {
+                  if active {
+                      TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
+                          let phase = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 0.32) / 0.32
+                          let angle = 1.6 * sin(phase * 2.0 * Double.pi + Double(index % 3) * 0.7)
+                          content.rotationEffect(.degrees(angle))
+                      }
+                  } else {
+                      content.rotationEffect(.zero)
+                          .transaction { $0.animation = nil }
+                  }
+              }
+          }
+
+          struct IconGrid: View {
               @ObservedObject var model: PickerModel
               let layout: PickerLayout
               @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -4662,7 +4681,6 @@ jobs:
               @State private var draggingApp: Int?
               @State private var dragOffset = CGSize.zero
               @State private var deletePressed: Int?
-              @State private var wiggle = false
 
               private var pageCount: Int {
                   max(1, (model.gameOrder.count + layout.appsPerPage - 1) / layout.appsPerPage)
@@ -4700,7 +4718,7 @@ jobs:
                       }
                       ForEach(Array(apps.enumerated()), id: \.element) { slot, app in
                           let iconFrame = layout.iconFrame(slot: slot)
-                          let dragging = draggingApp == app && model.editing
+                          let dragging = draggingApp == app && model.editing && hypot(dragOffset.width, dragOffset.height) >= 12
                           let tileWidth = layout.columnWidth
                           let tileHeight = iconFrame.height + labelLineHeight + 4
                           ZStack(alignment: .topLeading) {
@@ -4711,8 +4729,7 @@ jobs:
                                   .overlay(RoundedRectangle(cornerRadius: iconFrame.width * 0.20)
                                       .strokeBorder(Color.white.opacity(0.16), lineWidth: 0.7))
                                   .opacity(!model.editing && model.pressedApp == app ? 0.55 : 1)
-                                  .rotationEffect(.degrees(model.editing && !dragging && !reduceMotion ? (wiggle ? 1.6 : -1.6) : 0))
-                                  .animation(model.editing && !reduceMotion ? .easeInOut(duration: 0.15).repeatForever(autoreverses: true) : .default, value: wiggle)
+                                  .modifier(RetrOSWiggle(active: model.editing && !dragging && !reduceMotion, index: app))
                                   .position(x: tileWidth / 2, y: iconFrame.height / 2)
                               if model.input.apps[app].crashed && !model.editing {
                                   CrashBadge().frame(width: 18, height: 18)
@@ -4764,7 +4781,6 @@ jobs:
                   .contentShape(Rectangle())
                   .gesture(DragGesture(minimumDistance: 0).onChanged(touchMoved).onEnded(touchEnded))
                   .onChange(of: model.editing) { editing in
-                      wiggle = editing
                       if !editing { clearGesture() }
                   }
                   .onChange(of: pageCount) { count in model.page = min(max(model.page, 0), count - 1) }
@@ -4881,6 +4897,78 @@ jobs:
           xcrun swift "$GITHUB_WORKSPACE/output/retros-order-tests.swift" | tee -a "$GITHUB_WORKSPACE/output/compatibility-preflight.txt"
           git diff --check
           git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
+      - name: Apply RetrOS edit-mode and Zombies startup diagnostics
+        working-directory: upstream
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PYZOMBIES' | tee -a "$GITHUB_WORKSPACE/output/compatibility-preflight.txt"
+          from pathlib import Path
+          import subprocess
+          movie='src/frameworks/media_player/movie_player.rs'
+          assert subprocess.check_output(['git','rev-parse','HEAD:'+movie],text=True).strip()=='0da581c8dc135fe97937cda722cda398dbe1d082'
+          def replace(path,old,new):
+              p=Path(path); s=p.read_text()
+              assert s.count(old)==1,(path,old[:120],s.count(old))
+              p.write_text(s.replace(old,new))
+          options='src/options.rs'
+          replace(options,'    pub legacy_nearest_present: bool,','    pub legacy_nearest_present: bool,\n    pub legacy_skip_intro: bool,')
+          replace(options,'            legacy_nearest_present: false,','            legacy_nearest_present: false,\n            legacy_skip_intro: false,')
+          replace(options,'        } else if arg == "--legacy-nearest-filter" {','''        } else if arg == "--legacy-skip-intro" {
+                      self.legacy_skip_intro = true;
+                  } else if arg == "--legacy-native-intro" {
+                      self.legacy_skip_intro = false;
+                  } else if arg == "--legacy-nearest-filter" {''')
+          lib='src/lib.rs'
+          replace(lib,'    let user_options_path = paths::user_data_base_path().join(paths::user_options_file());','''    if app_id == "com.activision.callofduty" {
+                  apply_options(
+                      &b"com.activision.callofduty: --legacy-skip-intro\\n"[..],
+                      "RetrOS Zombies startup defaults", &mut options, app_id,
+                  )?;
+              }
+              let user_options_path = paths::user_data_base_path().join(paths::user_options_file());''')
+          replace(lib,'    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {\n        Environment::new(','''    if app_id == "com.activision.callofduty" {
+                  options.network_access = false;
+                  options.dumping_options.linking_info = true;
+                  options.dumping_file = paths::user_data_base_path().join("COD-Zombies-Compatibility.txt");
+                  echo!("RetrOS Zombies launch: intro bypass={}, fps={:?}, scale={}",
+                      options.legacy_skip_intro, options.fps_limit, options.scale_hack.get());
+              }
+              echo!("RetrOS launch: constructing environment for {}", app_id);
+              let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                  Environment::new(''')
+          replace(lib,'    Ok(env.run())','    echo!("RetrOS launch: environment ready; entering guest execution");\n    Ok(env.run())')
+          # Only bypass the exact startup movie of this game, through the engine's existing delayed finish notification.
+          replace(movie,'    let path = ns_url::to_rust_path(env, url);\n    let Ok(bytes) = env.fs.read(&path) else {','''    let path = ns_url::to_rust_path(env, url);
+              if env.options.legacy_skip_intro && env.bundle.bundle_identifier() == "com.activision.callofduty"
+                  && path.as_str().ends_with("/videos/intro.mp4")
+              {
+                  log!("RetrOS Zombies launch: bypassing native intro video using delayed playback-finished notification");
+                  return false;
+              }
+              let Ok(bytes) = env.fs.read(&path) else {''')
+          # Log phases without changing CPU scheduling or graphics. Only startup (not per-frame) logs.
+          env='src/environment.rs'
+          replace(env,'        dyld.do_initial_linking(&bins, &mut mem, &mut objc)?;','''        log!("RetrOS launch: starting initial linking");
+                  dyld.do_initial_linking(&bins, &mut mem, &mut objc)?;
+                  log!("RetrOS launch: initial linking complete");''')
+          replace(env,'        dyld::Dyld::do_late_linking(&mut env);','''        log!("RetrOS launch: starting late linking");
+                  dyld::Dyld::do_late_linking(&mut env);
+                  log!("RetrOS launch: late linking complete");''')
+          replace(env,'        env.cpu.branch(entry_point_addr);','''        log!("RetrOS launch: handing off to guest entry point");
+                  env.cpu.branch(entry_point_addr);''')
+          # Ensure the launcher changes made it through the previous step.
+          swift=Path('iphone/iDared32bit/AppPicker.swift').read_text()
+          assert 'struct RetrOSWiggle: ViewModifier' in swift
+          assert 'hypot(dragOffset.width, dragOffset.height) >= 12' in swift
+          assert '.repeatForever(autoreverses: true)' not in swift[swift.index('private struct RetrOSWiggle'):swift.index('/// Marks a game that crashed')]
+          assert 'wiggle = editing' not in swift
+          assert 'COD-Zombies-Compatibility.txt' in Path(lib).read_text()
+          print('RetrOS 0.0.12 animation and Zombies startup preflight passed')
+          PYZOMBIES
+          xcrun swiftc -frontend -parse iphone/iDared32bit/AppPicker.swift
+          git diff --check
+          git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
       - name: Compile ARM64 iPhone application
         working-directory: upstream
         shell: bash
@@ -4917,9 +5005,9 @@ jobs:
           # Ad-hoc signing preserves entitlement metadata for a local re-signer.
           codesign --force --sign - --entitlements upstream/iphone/iDared32bit/iDared32bit.entitlements "$dst"
           codesign -d --entitlements :- "$dst" > "$GITHUB_WORKSPACE/output/requested-entitlements.plist" 2>> "$GITHUB_WORKSPACE/output/bundle.txt"
-          (cd "$stage" && ditto -c -k --norsrc --keepParent Payload "$GITHUB_WORKSPACE/output/0.0.11.ipa")
-          unzip -t "$GITHUB_WORKSPACE/output/0.0.11.ipa" > /dev/null
-          (cd "$GITHUB_WORKSPACE/output" && shasum -a 256 0.0.11.ipa > SHA256.txt)
+          (cd "$stage" && ditto -c -k --norsrc --keepParent Payload "$GITHUB_WORKSPACE/output/0.0.12.ipa")
+          unzip -t "$GITHUB_WORKSPACE/output/0.0.12.ipa" > /dev/null
+          (cd "$GITHUB_WORKSPACE/output" && shasum -a 256 0.0.12.ipa > SHA256.txt)
           git -C upstream diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
       - name: Upload build diagnostics
         if: always()
@@ -4936,7 +5024,7 @@ jobs:
       - name: Upload test IPA
         uses: actions/upload-artifact@v4
         with:
-          name: retros-0.0.11
-          path: output/0.0.11.ipa
+          name: retros-0.0.12
+          path: output/0.0.12.ipa
           if-no-files-found: error
           retention-days: 3
