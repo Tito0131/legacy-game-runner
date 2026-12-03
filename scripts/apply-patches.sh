@@ -5790,8 +5790,8 @@ method = r'''// Search the original UTF-16 range before mutating, so replacement
         }
         let Some(found_end) = found.location.checked_add(found.length) else { break; };
         if found.location < low || found_end > high { break; }
-        matches.push(found);
         if backwards { high = found.location; } else { low = found_end; }
+        matches.push(found);
     }
     if matches.is_empty() { return 0; }
     // Snapshot the replacement too: it can alias the receiver.
