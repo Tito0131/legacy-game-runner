@@ -5361,8 +5361,11 @@ jobs:
                       && thread.stack.as_ref().is_some_and(|stack| stack.contains(&entry_sp) && !stack.contains(&sp))
                       && self.mem.is_in_default_heap_allocation(sp)
                   {
-                      log_once!("RetrOS alternate guest stack: preserving worker call (thread={}, entry_sp={:#x}, sp={:#x}, lr={:#x}, pc={:#x})",
-                          self.current_thread, entry_sp, sp, lr, regs[cpu::Cpu::PC]);
+                      static ALTERNATE_STACK_LOG: std::sync::Once = std::sync::Once::new();
+                      ALTERNATE_STACK_LOG.call_once(|| {
+                          log!("RetrOS alternate guest stack: preserving worker call (thread={}, entry_sp={:#x}, sp={:#x}, lr={:#x}, pc={:#x})",
+                              self.current_thread, entry_sp, sp, lr, regs[cpu::Cpu::PC]);
+                      });
                       return false;
                   }
                   outside''')
