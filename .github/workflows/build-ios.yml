@@ -1,4 +1,4 @@
-name: RetrOS 0.0.16
+name: RetrOS 0.0.17
 on:
   workflow_dispatch:
     inputs:
@@ -3288,7 +3288,7 @@ jobs:
 
           # Diagnostics are development defaults, independent of a recreated user file.
           # Existing user options still take precedence, as before.
-          replace('src/lib.rs', '    let user_options_path = paths::user_data_base_path().join(paths::user_options_file());', '''    echo!("RetrOS development build 0.0.16");
+          replace('src/lib.rs', '    let user_options_path = paths::user_data_base_path().join(paths::user_options_file());', '''    echo!("RetrOS development build 0.0.17");
               if app_id == "com.gamevil.zenonia2" {
                   apply_options(
                       &b"com.gamevil.zenonia2: --dump=linking-info --dump-file=ZENONIA2-Compatibility.txt\\n"[..],
@@ -3331,13 +3331,13 @@ jobs:
           for path, sha in expected.items():
               actual = subprocess.check_output(['git','rev-parse','HEAD:'+path],text=True).strip()
               if actual != sha:
-                  raise SystemExit(f'0.0.16 source mismatch {path}: {actual}')
+                  raise SystemExit(f'0.0.17 source mismatch {path}: {actual}')
 
           def replace(path, old, new, count=1):
               p = Path(path)
               s = p.read_text()
               if s.count(old) != count:
-                  raise SystemExit(f'0.0.16 patch mismatch {path}: {old[:100]!r} expected {count} found {s.count(old)}')
+                  raise SystemExit(f'0.0.17 patch mismatch {path}: {old[:100]!r} expected {count} found {s.count(old)}')
               p.write_text(s.replace(old,new))
 
           color = 'src/frameworks/core_graphics/cg_color.rs'
@@ -3960,7 +3960,7 @@ jobs:
               'src/frameworks/foundation.rs':['ns_number_formatter::CLASSES'],
               'src/objc.rs':['export_c_func!(objc_enumerationMutation(_))'],
               'src/libc/arpa/inet.rs':['export_c_func!(inet_ntoa(_))'],
-              'src/lib.rs':['RetrOS development build 0.0.16','--dump=linking-info --dump-file=ZENONIA2-Compatibility.txt'],
+              'src/lib.rs':['RetrOS development build 0.0.17','--dump=linking-info --dump-file=ZENONIA2-Compatibility.txt'],
           }
           for path, needles in checks.items():
               content = Path(path).read_text()
@@ -3974,7 +3974,7 @@ jobs:
               if line.startswith('+') and not line.startswith('+++'):
                   if re.search(r'=>\s*(?:log|log_dbg|log_no_panic|echo|echo_no_panic)!\s*\(', line[1:]):
                       raise SystemExit(f'Logging macro must use a block in a match arm: {line}')
-          print('0.0.16 compatibility preflight passed: pattern rendering, numeric formatting, input traits, collection exception, prior patches')
+          print('0.0.17 compatibility preflight passed: pattern rendering, numeric formatting, input traits, collection exception, prior patches')
 
           # Test the exact pure-Rust helpers used by the compiled engine without building
           # a second copy of the emulator or downloading test libraries.
@@ -4064,12 +4064,12 @@ jobs:
           for path, sha in expected.items():
               actual = subprocess.check_output(['git','rev-parse','HEAD:'+path],text=True).strip()
               if actual != sha:
-                  raise SystemExit(f'0.0.16 upstream mismatch {path}: {actual}')
+                  raise SystemExit(f'0.0.17 upstream mismatch {path}: {actual}')
 
           def replace(path, old, new, count=1):
               p=Path(path); s=p.read_text()
               if s.count(old)!=count:
-                  raise SystemExit(f'0.0.16 patch mismatch {path}: {old[:100]!r}, expected {count}, found {s.count(old)}')
+                  raise SystemExit(f'0.0.17 patch mismatch {path}: {old[:100]!r}, expected {count}, found {s.count(old)}')
               p.write_text(s.replace(old,new))
 
           options='src/options.rs'
@@ -4374,8 +4374,8 @@ jobs:
           for path, needles in checks.items():
               content=Path(path).read_text()
               for needle in needles:
-                  if needle not in content: raise SystemExit(f'0.0.16 regression: {path}: {needle}')
-          print('0.0.16 gameplay/lifecycle preflight passed')
+                  if needle not in content: raise SystemExit(f'0.0.17 regression: {path}: {needle}')
+          print('0.0.17 gameplay/lifecycle preflight passed')
           PYLIFECYCLE
           git diff --check
           git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
@@ -4597,7 +4597,7 @@ jobs:
                           VStack(alignment: .leading, spacing: 2) {
                               Text("RetrOS").font(.system(size: 25, weight: .semibold))
                                   .foregroundColor(.white)
-                              Text("0.0.16 · Unofficial")
+                              Text("0.0.17 · Unofficial")
                                   .font(.system(size: 11, weight: .medium))
                                   .foregroundColor(Color(white: 0.60))
                           }
@@ -4964,7 +4964,7 @@ jobs:
           assert '.repeatForever(autoreverses: true)' not in swift[swift.index('private struct RetrOSWiggle'):swift.index('/// Marks a game that crashed')]
           assert 'wiggle = editing' not in swift
           assert 'COD-Zombies-Compatibility.txt' in Path(lib).read_text()
-          print('RetrOS 0.0.16 animation and Zombies startup preflight passed')
+          print('RetrOS 0.0.17 animation and Zombies startup preflight passed')
           PYZOMBIES
           xcrun swiftc -frontend -parse iphone/iDared32bit/AppPicker.swift
           git diff --check
@@ -4980,7 +4980,7 @@ jobs:
           def replace(path,old,new):
               p=Path(path); s=p.read_text()
               if s.count(old)!=1:
-                  raise SystemExit(f'0.0.16 patch mismatch {path}: {old[:120]!r} found {s.count(old)}')
+                  raise SystemExit(f'0.0.17 patch mismatch {path}: {old[:120]!r} found {s.count(old)}')
               p.write_text(s.replace(old,new))
           env='src/environment.rs'
           assert subprocess.check_output(['git','rev-parse','HEAD:'+env],text=True).strip()=='e0e942922df236362c95d74610b5cbf4514c95d5'
@@ -5035,7 +5035,7 @@ jobs:
                       log!("RetrOS startup main-thread request completed: thread={}", env.current_thread);
                   }
               }''')
-          print('RetrOS 0.0.16 scheduler correction and startup diagnostic preflight passed')
+          print('RetrOS 0.0.17 scheduler correction and startup diagnostic preflight passed')
           PYTHREADS
           git diff --check
           git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
@@ -5180,7 +5180,7 @@ jobs:
           # Keep the trace useful even if the worker has not exited normally.
           replace(env, '                log!("RetrOS startup trace: returning to dashboard");', '''                        log!("RetrOS startup trace: returning to dashboard");
                                   if self.threads.get(1).is_some_and(|thread| thread.is_alive()) { retros_loader_dump(); }''')
-          print('RetrOS 0.0.16 loader trace patch anchors verified')
+          print('RetrOS 0.0.17 loader trace patch anchors verified')
           PYLOADER
           git diff --check
           git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
@@ -5218,7 +5218,7 @@ jobs:
           if s.count(old) != 1:
               raise SystemExit('vsnprintf instrumentation anchor mismatch')
           p.write_text(s.replace(old, new))
-          print('RetrOS 0.0.16 formatted startup diagnostics preflight passed')
+          print('RetrOS 0.0.17 formatted startup diagnostics preflight passed')
           PYMESSAGES
           git diff --check
           git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
@@ -5299,8 +5299,87 @@ jobs:
                   }
               }
               log_dbg!(''')
-          print('RetrOS 0.0.16 Airplay config diagnostics preflight passed')
+          print('RetrOS 0.0.17 Airplay config diagnostics preflight passed')
           PYAIRPLAY
+          git diff --check
+          git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
+      - name: Preserve outermost worker calls on alternate guest stacks
+        working-directory: upstream
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PYFIBER' | tee -a "$GITHUB_WORKSPACE/output/compatibility-preflight.txt"
+          from pathlib import Path
+          import subprocess
+
+          # Only change a provably distinct, live heap stack in the outermost worker call.
+          # Keep the original unwinding logic for same-stack and nested callbacks.
+          def replace(path, old, new):
+              p = Path(path)
+              s = p.read_text()
+              if s.count(old) != 1:
+                  raise SystemExit(f'Alternate stack patch anchor mismatch: {path}: {old[:80]!r}')
+              p.write_text(s.replace(old, new))
+
+          for path, sha in {
+              'src/environment.rs': 'e0e942922df236362c95d74610b5cbf4514c95d5',
+              'src/mem.rs': '89e6a2ed98e7062bfc29644cd4c63c759e9bf8b6',
+              'src/mem/allocator.rs': 'dce370da000430c724b0403e7d00a0f2888732d9',
+          }.items():
+              assert subprocess.check_output(['git','rev-parse','HEAD:'+path], text=True).strip() == sha
+
+          replace('src/mem/allocator.rs', "        pub fn overlapping_chunks(&self, chunk: Chunk) -> impl Iterator<Item = Chunk> + '_ {", '''        // Read-only interior-address lookup, with no allocation or overflow.
+                  pub fn contains_allocated_address(&self, addr: VAddr) -> bool {
+                      self.chunks.range(..=addr).next_back().is_some_and(|(&base, &size)| {
+                          addr - base < size.get()
+                      })
+                  }
+
+                  pub fn overlapping_chunks(&self, chunk: Chunk) -> impl Iterator<Item = Chunk> + '_ {''')
+          replace('src/mem/allocator.rs', '    pub fn find_allocated_size(&mut self, base: VAddr) -> GuestUSize {', '''    pub fn contains_allocated_address(&self, addr: VAddr) -> bool {
+                  self.used_chunks.contains_allocated_address(addr)
+                      || self.external_chunks.contains_allocated_address(addr)
+              }
+
+              pub fn find_allocated_size(&mut self, base: VAddr) -> GuestUSize {''')
+          replace('src/mem.rs', '    pub fn malloc_size(&mut self, ptr: ConstVoidPtr) -> GuestUSize {', '''    /// Whether an address is inside a live default-heap allocation.
+              pub fn is_in_default_heap_allocation(&self, address: GuestUSize) -> bool {
+                  self.heap_allocator.as_ref().is_some_and(|heap| heap.contains_allocated_address(address))
+              }
+
+              pub fn malloc_size(&mut self, ptr: ConstVoidPtr) -> GuestUSize {''')
+          replace('src/environment.rs', '        sp > entry_sp || (sp == entry_sp && lr != return_to_host)', '''        let outside = sp > entry_sp || (sp == entry_sp && lr != return_to_host);
+                  if !outside {
+                      return false;
+                  }
+                  let thread = &self.threads[self.current_thread];
+                  // A worker's outermost host-to-guest call is its start routine.
+                  // A fiber may temporarily use a separately malloc'ed stack. Comparing
+                  // addresses across distinct stacks cannot prove that routine returned.
+                  // Leave nested callback / same-stack exception unwinding unchanged.
+                  if self.current_thread != 0 && thread.call_entry_sps.len() == 1
+                      && thread.stack.as_ref().is_some_and(|stack| stack.contains(&entry_sp) && !stack.contains(&sp))
+                      && self.mem.is_in_default_heap_allocation(sp)
+                  {
+                      log_once!("RetrOS alternate guest stack: preserving worker call (thread={}, entry_sp={:#x}, sp={:#x}, lr={:#x}, pc={:#x})",
+                          self.current_thread, entry_sp, sp, lr, regs[cpu::Cpu::PC]);
+                      return false;
+                  }
+                  outside''')
+          # Diagnostic at the point a host call really is considered unwound. Keep it
+          # bounded and scoped to the game currently under investigation.
+          replace('src/environment.rs', '                        if self.is_outside_current_call(self.cpu.regs()) {\n                            let mut regs = *self.cpu.regs();', '''                        if self.is_outside_current_call(self.cpu.regs()) {
+                                      if self.bundle.bundle_identifier() == "com.activision.callofduty"
+                                          && self.current_thread == 1 && self.startup_time.elapsed().as_secs() < 15
+                                      {
+                                          let regs = self.cpu.regs();
+                                          retros_loader_record(format!("unwind detected pc={:#x} sp={:#x} lr={:#x} entry={:?}",
+                                              svc_pc, regs[cpu::Cpu::SP], regs[cpu::Cpu::LR],
+                                              self.threads[self.current_thread].call_entry_sps.last()));
+                                      }
+                                      let mut regs = *self.cpu.regs();''')
+          print('RetrOS 0.0.17 alternate stack compatibility patch applied')
+          PYFIBER
           git diff --check
           git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
       - name: Compile ARM64 iPhone application
@@ -5339,9 +5418,9 @@ jobs:
           # Ad-hoc signing preserves entitlement metadata for a local re-signer.
           codesign --force --sign - --entitlements upstream/iphone/iDared32bit/iDared32bit.entitlements "$dst"
           codesign -d --entitlements :- "$dst" > "$GITHUB_WORKSPACE/output/requested-entitlements.plist" 2>> "$GITHUB_WORKSPACE/output/bundle.txt"
-          (cd "$stage" && ditto -c -k --norsrc --keepParent Payload "$GITHUB_WORKSPACE/output/0.0.16.ipa")
-          unzip -t "$GITHUB_WORKSPACE/output/0.0.16.ipa" > /dev/null
-          (cd "$GITHUB_WORKSPACE/output" && shasum -a 256 0.0.16.ipa > SHA256.txt)
+          (cd "$stage" && ditto -c -k --norsrc --keepParent Payload "$GITHUB_WORKSPACE/output/0.0.17.ipa")
+          unzip -t "$GITHUB_WORKSPACE/output/0.0.17.ipa" > /dev/null
+          (cd "$GITHUB_WORKSPACE/output" && shasum -a 256 0.0.17.ipa > SHA256.txt)
           git -C upstream diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
       - name: Upload build diagnostics
         if: always()
@@ -5358,7 +5437,7 @@ jobs:
       - name: Upload test IPA
         uses: actions/upload-artifact@v4
         with:
-          name: retros-0.0.16
-          path: output/0.0.16.ipa
+          name: retros-0.0.17
+          path: output/0.0.17.ipa
           if-no-files-found: error
           retention-days: 3
