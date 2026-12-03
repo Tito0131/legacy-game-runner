@@ -1,4 +1,4 @@
-name: RetrOS 0.0.20
+name: RetrOS 0.0.21
 on:
   workflow_dispatch:
     inputs:
@@ -3288,7 +3288,7 @@ jobs:
 
           # Diagnostics are development defaults, independent of a recreated user file.
           # Existing user options still take precedence, as before.
-          replace('src/lib.rs', '    let user_options_path = paths::user_data_base_path().join(paths::user_options_file());', '''    echo!("RetrOS development build 0.0.20");
+          replace('src/lib.rs', '    let user_options_path = paths::user_data_base_path().join(paths::user_options_file());', '''    echo!("RetrOS development build 0.0.21");
               if app_id == "com.gamevil.zenonia2" {
                   apply_options(
                       &b"com.gamevil.zenonia2: --dump=linking-info --dump-file=ZENONIA2-Compatibility.txt\\n"[..],
@@ -3331,13 +3331,13 @@ jobs:
           for path, sha in expected.items():
               actual = subprocess.check_output(['git','rev-parse','HEAD:'+path],text=True).strip()
               if actual != sha:
-                  raise SystemExit(f'0.0.20 source mismatch {path}: {actual}')
+                  raise SystemExit(f'0.0.21 source mismatch {path}: {actual}')
 
           def replace(path, old, new, count=1):
               p = Path(path)
               s = p.read_text()
               if s.count(old) != count:
-                  raise SystemExit(f'0.0.20 patch mismatch {path}: {old[:100]!r} expected {count} found {s.count(old)}')
+                  raise SystemExit(f'0.0.21 patch mismatch {path}: {old[:100]!r} expected {count} found {s.count(old)}')
               p.write_text(s.replace(old,new))
 
           color = 'src/frameworks/core_graphics/cg_color.rs'
@@ -3960,7 +3960,7 @@ jobs:
               'src/frameworks/foundation.rs':['ns_number_formatter::CLASSES'],
               'src/objc.rs':['export_c_func!(objc_enumerationMutation(_))'],
               'src/libc/arpa/inet.rs':['export_c_func!(inet_ntoa(_))'],
-              'src/lib.rs':['RetrOS development build 0.0.20','--dump=linking-info --dump-file=ZENONIA2-Compatibility.txt'],
+              'src/lib.rs':['RetrOS development build 0.0.21','--dump=linking-info --dump-file=ZENONIA2-Compatibility.txt'],
           }
           for path, needles in checks.items():
               content = Path(path).read_text()
@@ -3974,7 +3974,7 @@ jobs:
               if line.startswith('+') and not line.startswith('+++'):
                   if re.search(r'=>\s*(?:log|log_dbg|log_no_panic|echo|echo_no_panic)!\s*\(', line[1:]):
                       raise SystemExit(f'Logging macro must use a block in a match arm: {line}')
-          print('0.0.20 compatibility preflight passed: pattern rendering, numeric formatting, input traits, collection exception, prior patches')
+          print('0.0.21 compatibility preflight passed: pattern rendering, numeric formatting, input traits, collection exception, prior patches')
 
           # Test the exact pure-Rust helpers used by the compiled engine without building
           # a second copy of the emulator or downloading test libraries.
@@ -4064,12 +4064,12 @@ jobs:
           for path, sha in expected.items():
               actual = subprocess.check_output(['git','rev-parse','HEAD:'+path],text=True).strip()
               if actual != sha:
-                  raise SystemExit(f'0.0.20 upstream mismatch {path}: {actual}')
+                  raise SystemExit(f'0.0.21 upstream mismatch {path}: {actual}')
 
           def replace(path, old, new, count=1):
               p=Path(path); s=p.read_text()
               if s.count(old)!=count:
-                  raise SystemExit(f'0.0.20 patch mismatch {path}: {old[:100]!r}, expected {count}, found {s.count(old)}')
+                  raise SystemExit(f'0.0.21 patch mismatch {path}: {old[:100]!r}, expected {count}, found {s.count(old)}')
               p.write_text(s.replace(old,new))
 
           options='src/options.rs'
@@ -4374,8 +4374,8 @@ jobs:
           for path, needles in checks.items():
               content=Path(path).read_text()
               for needle in needles:
-                  if needle not in content: raise SystemExit(f'0.0.20 regression: {path}: {needle}')
-          print('0.0.20 gameplay/lifecycle preflight passed')
+                  if needle not in content: raise SystemExit(f'0.0.21 regression: {path}: {needle}')
+          print('0.0.21 gameplay/lifecycle preflight passed')
           PYLIFECYCLE
           git diff --check
           git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
@@ -4597,7 +4597,7 @@ jobs:
                           VStack(alignment: .leading, spacing: 2) {
                               Text("RetrOS").font(.system(size: 25, weight: .semibold))
                                   .foregroundColor(.white)
-                              Text("0.0.20 · Unofficial")
+                              Text("0.0.21 · Unofficial")
                                   .font(.system(size: 11, weight: .medium))
                                   .foregroundColor(Color(white: 0.60))
                           }
@@ -4989,7 +4989,7 @@ jobs:
           assert 'wiggle = editing' not in swift
           assert 'COD-Zombies-Compatibility.txt' in Path(lib).read_text()
           assert 'com.activision.callofduty: --legacy-skip-intro --legacy-suspend-on-background' in Path(lib).read_text()
-          print('RetrOS 0.0.20 animation and Zombies startup preflight passed')
+          print('RetrOS 0.0.21 animation and Zombies startup preflight passed')
           PYZOMBIES
           xcrun swiftc -frontend -parse iphone/iDared32bit/AppPicker.swift
           git diff --check
@@ -5005,7 +5005,7 @@ jobs:
           def replace(path,old,new):
               p=Path(path); s=p.read_text()
               if s.count(old)!=1:
-                  raise SystemExit(f'0.0.20 patch mismatch {path}: {old[:120]!r} found {s.count(old)}')
+                  raise SystemExit(f'0.0.21 patch mismatch {path}: {old[:120]!r} found {s.count(old)}')
               p.write_text(s.replace(old,new))
           env='src/environment.rs'
           assert subprocess.check_output(['git','rev-parse','HEAD:'+env],text=True).strip()=='e0e942922df236362c95d74610b5cbf4514c95d5'
@@ -5060,7 +5060,7 @@ jobs:
                       log!("RetrOS startup main-thread request completed: thread={}", env.current_thread);
                   }
               }''')
-          print('RetrOS 0.0.20 scheduler correction and startup diagnostic preflight passed')
+          print('RetrOS 0.0.21 scheduler correction and startup diagnostic preflight passed')
           PYTHREADS
           git diff --check
           git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
@@ -5205,7 +5205,7 @@ jobs:
           # Keep the trace useful even if the worker has not exited normally.
           replace(env, '                log!("RetrOS startup trace: returning to dashboard");', '''                        log!("RetrOS startup trace: returning to dashboard");
                                   if self.threads.get(1).is_some_and(|thread| thread.is_alive()) { retros_loader_dump(); }''')
-          print('RetrOS 0.0.20 loader trace patch anchors verified')
+          print('RetrOS 0.0.21 loader trace patch anchors verified')
           PYLOADER
           git diff --check
           git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
@@ -5243,7 +5243,7 @@ jobs:
           if s.count(old) != 1:
               raise SystemExit('vsnprintf instrumentation anchor mismatch')
           p.write_text(s.replace(old, new))
-          print('RetrOS 0.0.20 formatted startup diagnostics preflight passed')
+          print('RetrOS 0.0.21 formatted startup diagnostics preflight passed')
           PYMESSAGES
           git diff --check
           git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
@@ -5324,7 +5324,7 @@ jobs:
                   }
               }
               log_dbg!(''')
-          print('RetrOS 0.0.20 Airplay config diagnostics preflight passed')
+          print('RetrOS 0.0.21 Airplay config diagnostics preflight passed')
           PYAIRPLAY
           git diff --check
           git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
@@ -5406,7 +5406,7 @@ jobs:
                                               self.threads[self.current_thread].call_entry_sps.last()));
                                       }
                                       let mut regs = *self.cpu.regs();''')
-          print('RetrOS 0.0.20 alternate stack compatibility patch applied')
+          print('RetrOS 0.0.21 alternate stack compatibility patch applied')
           PYFIBER
           git diff --check
           git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
@@ -5423,7 +5423,7 @@ jobs:
               p = Path(path)
               s = p.read_text()
               if s.count(old) != 1:
-                  raise SystemExit(f'0.0.20 patch anchor mismatch: {path}: {old[:100]!r}')
+                  raise SystemExit(f'0.0.21 patch anchor mismatch: {path}: {old[:100]!r}')
               p.write_text(s.replace(old, new))
           
           for path, sha in {
@@ -5437,8 +5437,143 @@ jobs:
           replace('src/environment.rs', '        airplay_sdk::fix_code_hash(&executable, &mut mem);', '        let legacy_code_snapshot = airplay_sdk::prepare_legacy_code_snapshot(&executable, &mem);\n        airplay_sdk::fix_code_hash(&executable, &mut mem);')
           replace('src/environment.rs', '        dyld::Dyld::do_late_linking(&mut env);', '        dyld::Dyld::do_late_linking(&mut env);\n        if let Some(snapshot) = legacy_code_snapshot {\n            airplay_sdk::install_legacy_code_snapshot(snapshot, &mut env.mem);\n        }')
           replace('src/environment.rs', '        if self.gdb_server.is_none() {\n            panic!("Error during CPU execution: {error:?}");', '        if self.gdb_server.is_none() {\n            if self.bundle.bundle_identifier() == "com.activision.callofduty" {\n                log!("RetrOS CPU fault: dumping retained startup trace before panic");\n                retros_loader_dump();\n            }\n            panic!("Error during CPU execution: {error:?}");')
-          print('RetrOS 0.0.20 original-code snapshot and crash trace applied')
+          print('RetrOS 0.0.21 original-code snapshot and crash trace applied')
           PYAIRHASH
+          git diff --check
+          git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
+      - name: Apply reusable Objective-C selector and main queue compatibility
+        working-directory: upstream
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PYMAINQUEUE' | tee -a "$GITHUB_WORKSPACE/output/compatibility-preflight.txt"
+          from pathlib import Path
+          import subprocess
+
+          # Check the pinned source revision, while allowing earlier workflow patches.
+          for path, sha in {
+              'src/objc.rs': 'b346ffb491e3eb6e88a7006eccbc92912ce632f3',
+              'src/objc/selectors.rs': '761c3c20d182d0224aa23ca41a87615c0a2c146b',
+              'src/frameworks/foundation/ns_operation_queue.rs': '12647164af57196cc8ea6d1081ce8247b4ac68eb',
+          }.items():
+              actual = subprocess.check_output(['git','rev-parse','HEAD:'+path], text=True).strip()
+              if actual != sha:
+                  raise SystemExit(f'0.0.21 source mismatch: {path}: {actual}')
+
+          def replace(path, old, new):
+              p = Path(path)
+              s = p.read_text()
+              if s.count(old) != 1:
+                  raise SystemExit(f'0.0.21 patch anchor mismatch: {path}: {old[:120]!r}')
+              p.write_text(s.replace(old, new))
+
+          # Apple defines sel_getUid and sel_registerName equivalently.
+          # Reuse the canonical selector registry instead of manufacturing pointers.
+          p = Path('src/objc/selectors.rs')
+          if 'fn sel_getUid(' in p.read_text():
+              raise SystemExit('Unexpected existing sel_getUid')
+          with p.open('a') as f:
+              f.write('''
+          /// Legacy Objective-C runtime synonym for sel_registerName.
+          pub(super) fn sel_getUid(env: &mut Environment, name: ConstPtr<u8>) -> SEL {
+              sel_registerName(env, name)
+          }
+          ''')
+          replace('src/objc.rs', 'use selectors::{sel_getName, sel_registerName};',
+                  'use selectors::{sel_getName, sel_getUid, sel_registerName};')
+          replace('src/objc.rs', '    export_c_func!(sel_registerName(_)),',
+                  '    export_c_func!(sel_registerName(_)),\n    export_c_func!(sel_getUid(_)),')
+
+          # Main queue: one retained singleton per guest environment, not a process
+          # global. Dispatch through the guest main run loop, never a worker thread.
+          q = 'src/frameworks/foundation/ns_operation_queue.rs'
+          replace(q, '    helper_guest_func: GuestFunction,',
+                  '    helper_guest_func: GuestFunction,\n    main_queue: Option<id>,')
+          replace(q, '            helper_guest_func: GuestFunction::null_ptr(),',
+                  '            helper_guest_func: GuestFunction::null_ptr(),\n            main_queue: None,')
+          replace(q, '    thread_running: bool,', '    thread_running: bool,\n    is_main_queue: bool,')
+          replace(q, '        thread_running: false,', '        thread_running: false,\n        is_main_queue: false,')
+          replace(q, '- (())addOperation:(id)operation {', '''+ (id)mainQueue {
+              if let Some(queue) = State::get(env).main_queue {
+                  return queue;
+              }
+              let queue: id = msg![env; this alloc];
+              let queue: id = msg![env; queue init];
+              let host_object = env.objc.borrow_mut::<NSOperationQueueHostObject>(queue);
+              host_object.is_main_queue = true;
+              host_object.max_concurrent = 1;
+              State::get(env).main_queue = Some(queue);
+              queue
+          }
+
+          // Private selector invoked by the existing guest main run loop.
+          - (())retrosDrainMainQueue {
+              assert_eq!(env.current_thread, 0);
+              let _ = operation_queue_step(env, this);
+              let host_object = env.objc.borrow_mut::<NSOperationQueueHostObject>(this);
+              if host_object.operations.is_empty() {
+                  host_object.thread_running = false;
+              } else {
+                  // Yield between passes, including when dependencies are not ready.
+                  // Only a nonempty main queue has a pending callback.
+                  schedule_main_queue(env, this, Some(0.005));
+              }
+          }
+
+          - (())addOperation:(id)operation {''')
+          replace(q, '    host_object.thread_running = true;\n    let state = State::get(env);', '''    host_object.thread_running = true;
+              if host_object.is_main_queue {
+                  schedule_main_queue(env, this, None);
+                  return;
+              }
+              let state = State::get(env);''')
+          # Extract the existing worker's operation-selection and completion logic,
+          # so both queue types obey the same readiness and cancellation rules.
+          p = Path(q)
+          s = p.read_text()
+          start = '        let pool: id = msg_class![env; NSAutoreleasePool new];\n'
+          end = '        let _: () = msg![env; pool drain];\n'
+          if s.count(start) != 1 or s.count(end) != 1:
+              raise SystemExit('Unexpected worker queue structure')
+          a = s.index(start)
+          b = s.index(end, a) + len(end)
+          body = s[a:b]
+          body = '\n'.join(line[4:] if line.startswith('    ') else line for line in body.split('\n'))
+          s = s[:a] + '        let next = operation_queue_step(env, this);\n' + s[b:]
+          s += '''
+          /// Schedule one main-queue processing pass. The run loop retains the target
+          /// while the request is outstanding. Its selector table is registered by dyld.
+          fn schedule_main_queue(env: &mut Environment, queue: id, delay: Option<f64>) {
+              let run_loop: id = msg_class![env; NSRunLoop mainRunLoop];
+              let selector = env.objc.lookup_selector("retrosDrainMainQueue").unwrap();
+              super::ns_run_loop::add_perform_request(
+                  env, run_loop, queue, selector, crate::objc::nil, delay, false,
+              );
+          }
+
+          /// One queue pass, shared by the worker and the main run loop.
+          fn operation_queue_step(env: &mut Environment, this: id) -> Option<id> {
+          ''' + body + '    next\n}\n'
+          p.write_text(s)
+          # Main queue is always serial. Leave independent queues' setter unchanged.
+          replace(q, '    env.objc.borrow_mut::<NSOperationQueueHostObject>(this).max_concurrent = count;', '''    let queue = env.objc.borrow_mut::<NSOperationQueueHostObject>(this);
+              if !queue.is_main_queue {
+                  queue.max_concurrent = count;
+              }''')
+
+          for path, needles in {
+              'src/objc.rs': ['export_c_func!(sel_getUid(_)),'],
+              'src/objc/selectors.rs': ['fn sel_getUid(', 'sel_registerName(env, name)'],
+              q: ['+ (id)mainQueue', 'assert_eq!(env.current_thread, 0)',
+                  'schedule_main_queue(env, this, None)', 'NSRunLoop mainRunLoop',
+                  'let next = operation_queue_step(env, this);', 'main_queue: None'],
+          }.items():
+              source = Path(path).read_text()
+              for needle in needles:
+                  if needle not in source:
+                      raise SystemExit(f'0.0.21 preflight failure: {path}: {needle}')
+          print('RetrOS 0.0.21 selector registration and main-queue compatibility preflight passed')
+          PYMAINQUEUE
           git diff --check
           git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
       - name: Compile ARM64 iPhone application
@@ -5477,9 +5612,9 @@ jobs:
           # Ad-hoc signing preserves entitlement metadata for a local re-signer.
           codesign --force --sign - --entitlements upstream/iphone/iDared32bit/iDared32bit.entitlements "$dst"
           codesign -d --entitlements :- "$dst" > "$GITHUB_WORKSPACE/output/requested-entitlements.plist" 2>> "$GITHUB_WORKSPACE/output/bundle.txt"
-          (cd "$stage" && ditto -c -k --norsrc --keepParent Payload "$GITHUB_WORKSPACE/output/0.0.20.ipa")
-          unzip -t "$GITHUB_WORKSPACE/output/0.0.20.ipa" > /dev/null
-          (cd "$GITHUB_WORKSPACE/output" && shasum -a 256 0.0.20.ipa > SHA256.txt)
+          (cd "$stage" && ditto -c -k --norsrc --keepParent Payload "$GITHUB_WORKSPACE/output/0.0.21.ipa")
+          unzip -t "$GITHUB_WORKSPACE/output/0.0.21.ipa" > /dev/null
+          (cd "$GITHUB_WORKSPACE/output" && shasum -a 256 0.0.21.ipa > SHA256.txt)
           git -C upstream diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
       - name: Upload build diagnostics
         if: always()
@@ -5496,7 +5631,7 @@ jobs:
       - name: Upload test IPA
         uses: actions/upload-artifact@v4
         with:
-          name: retros-0.0.20
-          path: output/0.0.20.ipa
+          name: retros-0.0.21
+          path: output/0.0.21.ipa
           if-no-files-found: error
           retention-days: 3
