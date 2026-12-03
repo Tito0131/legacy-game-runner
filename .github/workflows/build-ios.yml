@@ -1,4 +1,4 @@
-name: RetrOS 0.0.15
+name: RetrOS 0.0.16
 on:
   workflow_dispatch:
     inputs:
@@ -3288,7 +3288,7 @@ jobs:
 
           # Diagnostics are development defaults, independent of a recreated user file.
           # Existing user options still take precedence, as before.
-          replace('src/lib.rs', '    let user_options_path = paths::user_data_base_path().join(paths::user_options_file());', '''    echo!("RetrOS development build 0.0.15");
+          replace('src/lib.rs', '    let user_options_path = paths::user_data_base_path().join(paths::user_options_file());', '''    echo!("RetrOS development build 0.0.16");
               if app_id == "com.gamevil.zenonia2" {
                   apply_options(
                       &b"com.gamevil.zenonia2: --dump=linking-info --dump-file=ZENONIA2-Compatibility.txt\\n"[..],
@@ -3331,13 +3331,13 @@ jobs:
           for path, sha in expected.items():
               actual = subprocess.check_output(['git','rev-parse','HEAD:'+path],text=True).strip()
               if actual != sha:
-                  raise SystemExit(f'0.0.15 source mismatch {path}: {actual}')
+                  raise SystemExit(f'0.0.16 source mismatch {path}: {actual}')
 
           def replace(path, old, new, count=1):
               p = Path(path)
               s = p.read_text()
               if s.count(old) != count:
-                  raise SystemExit(f'0.0.15 patch mismatch {path}: {old[:100]!r} expected {count} found {s.count(old)}')
+                  raise SystemExit(f'0.0.16 patch mismatch {path}: {old[:100]!r} expected {count} found {s.count(old)}')
               p.write_text(s.replace(old,new))
 
           color = 'src/frameworks/core_graphics/cg_color.rs'
@@ -3960,7 +3960,7 @@ jobs:
               'src/frameworks/foundation.rs':['ns_number_formatter::CLASSES'],
               'src/objc.rs':['export_c_func!(objc_enumerationMutation(_))'],
               'src/libc/arpa/inet.rs':['export_c_func!(inet_ntoa(_))'],
-              'src/lib.rs':['RetrOS development build 0.0.15','--dump=linking-info --dump-file=ZENONIA2-Compatibility.txt'],
+              'src/lib.rs':['RetrOS development build 0.0.16','--dump=linking-info --dump-file=ZENONIA2-Compatibility.txt'],
           }
           for path, needles in checks.items():
               content = Path(path).read_text()
@@ -3974,7 +3974,7 @@ jobs:
               if line.startswith('+') and not line.startswith('+++'):
                   if re.search(r'=>\s*(?:log|log_dbg|log_no_panic|echo|echo_no_panic)!\s*\(', line[1:]):
                       raise SystemExit(f'Logging macro must use a block in a match arm: {line}')
-          print('0.0.15 compatibility preflight passed: pattern rendering, numeric formatting, input traits, collection exception, prior patches')
+          print('0.0.16 compatibility preflight passed: pattern rendering, numeric formatting, input traits, collection exception, prior patches')
 
           # Test the exact pure-Rust helpers used by the compiled engine without building
           # a second copy of the emulator or downloading test libraries.
@@ -4064,12 +4064,12 @@ jobs:
           for path, sha in expected.items():
               actual = subprocess.check_output(['git','rev-parse','HEAD:'+path],text=True).strip()
               if actual != sha:
-                  raise SystemExit(f'0.0.15 upstream mismatch {path}: {actual}')
+                  raise SystemExit(f'0.0.16 upstream mismatch {path}: {actual}')
 
           def replace(path, old, new, count=1):
               p=Path(path); s=p.read_text()
               if s.count(old)!=count:
-                  raise SystemExit(f'0.0.15 patch mismatch {path}: {old[:100]!r}, expected {count}, found {s.count(old)}')
+                  raise SystemExit(f'0.0.16 patch mismatch {path}: {old[:100]!r}, expected {count}, found {s.count(old)}')
               p.write_text(s.replace(old,new))
 
           options='src/options.rs'
@@ -4374,8 +4374,8 @@ jobs:
           for path, needles in checks.items():
               content=Path(path).read_text()
               for needle in needles:
-                  if needle not in content: raise SystemExit(f'0.0.15 regression: {path}: {needle}')
-          print('0.0.15 gameplay/lifecycle preflight passed')
+                  if needle not in content: raise SystemExit(f'0.0.16 regression: {path}: {needle}')
+          print('0.0.16 gameplay/lifecycle preflight passed')
           PYLIFECYCLE
           git diff --check
           git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
@@ -4597,7 +4597,7 @@ jobs:
                           VStack(alignment: .leading, spacing: 2) {
                               Text("RetrOS").font(.system(size: 25, weight: .semibold))
                                   .foregroundColor(.white)
-                              Text("0.0.15 · Unofficial")
+                              Text("0.0.16 · Unofficial")
                                   .font(.system(size: 11, weight: .medium))
                                   .foregroundColor(Color(white: 0.60))
                           }
@@ -4964,7 +4964,7 @@ jobs:
           assert '.repeatForever(autoreverses: true)' not in swift[swift.index('private struct RetrOSWiggle'):swift.index('/// Marks a game that crashed')]
           assert 'wiggle = editing' not in swift
           assert 'COD-Zombies-Compatibility.txt' in Path(lib).read_text()
-          print('RetrOS 0.0.15 animation and Zombies startup preflight passed')
+          print('RetrOS 0.0.16 animation and Zombies startup preflight passed')
           PYZOMBIES
           xcrun swiftc -frontend -parse iphone/iDared32bit/AppPicker.swift
           git diff --check
@@ -4980,7 +4980,7 @@ jobs:
           def replace(path,old,new):
               p=Path(path); s=p.read_text()
               if s.count(old)!=1:
-                  raise SystemExit(f'0.0.15 patch mismatch {path}: {old[:120]!r} found {s.count(old)}')
+                  raise SystemExit(f'0.0.16 patch mismatch {path}: {old[:120]!r} found {s.count(old)}')
               p.write_text(s.replace(old,new))
           env='src/environment.rs'
           assert subprocess.check_output(['git','rev-parse','HEAD:'+env],text=True).strip()=='e0e942922df236362c95d74610b5cbf4514c95d5'
@@ -5035,7 +5035,7 @@ jobs:
                       log!("RetrOS startup main-thread request completed: thread={}", env.current_thread);
                   }
               }''')
-          print('RetrOS 0.0.15 scheduler correction and startup diagnostic preflight passed')
+          print('RetrOS 0.0.16 scheduler correction and startup diagnostic preflight passed')
           PYTHREADS
           git diff --check
           git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
@@ -5084,15 +5084,26 @@ jobs:
           # each launch, keep a bounded tail, and never change guest registers.
           replace(env, 'static ENVIRONMENT_INSTANCE_EXISTS: std::sync::atomic::AtomicBool =', '''std::thread_local! {
               static RETROS_LOADER_CALLS: std::cell::RefCell<VecDeque<String>> = const { std::cell::RefCell::new(VecDeque::new()) };
+              static RETROS_LOADER_FIRST: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+              static RETROS_LOADER_DROPPED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
               static RETROS_LOADER_CLOCK_CALLS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
           }
 
           pub(crate) fn retros_loader_record(line: String) {
-              RETROS_LOADER_CALLS.with(|calls| {
-                  let mut calls = calls.borrow_mut();
-                  if calls.len() >= 192 { calls.pop_front(); }
-                  calls.push_back(line);
+              let line = RETROS_LOADER_FIRST.with(|first| {
+                  let mut first = first.borrow_mut();
+                  if first.len() < 256 { first.push(line); None } else { Some(line) }
               });
+              if let Some(line) = line {
+                  RETROS_LOADER_CALLS.with(|calls| {
+                      let mut calls = calls.borrow_mut();
+                      if calls.len() >= 512 {
+                          calls.pop_front();
+                          RETROS_LOADER_DROPPED.with(|n| n.set(n.get().saturating_add(1)));
+                      }
+                      calls.push_back(line);
+                  });
+              }
           }
 
           fn retros_loader_keep_call(name: &str) -> bool {
@@ -5108,9 +5119,15 @@ jobs:
               RETROS_LOADER_CLOCK_CALLS.with(|count| {
                   log!("RetrOS loader clock calls: {} (first four retained in API trace)", count.get());
               });
+              RETROS_LOADER_FIRST.with(|first| {
+                  let first = first.borrow();
+                  log!("RetrOS loader trace: {} initial API records", first.len());
+                  for line in first.iter() { log!("RetrOS loader API: {}", line); }
+              });
+              RETROS_LOADER_DROPPED.with(|n| { log!("RetrOS loader trace: {} middle records omitted", n.get()); });
               RETROS_LOADER_CALLS.with(|calls| {
                   let calls = calls.borrow();
-                  log!("RetrOS loader trace: {} most recent API records (raw r0 is not necessarily a return status)", calls.len());
+                  log!("RetrOS loader trace: {} subsequent or most recent API records (raw r0 is not necessarily a return status)", calls.len());
                   for line in calls.iter() { log!("RetrOS loader API: {}", line); }
               });
           }
@@ -5119,6 +5136,8 @@ jobs:
           replace(env, '        let trace_started = Instant::now();\n', '''        let trace_started = Instant::now();
                   if trace_startup {
                       RETROS_LOADER_CALLS.with(|calls| calls.borrow_mut().clear());
+                      RETROS_LOADER_FIRST.with(|first| first.borrow_mut().clear());
+                      RETROS_LOADER_DROPPED.with(|n| n.set(0));
                       RETROS_LOADER_CLOCK_CALLS.with(|count| count.set(0));
                   }
           ''')
@@ -5143,7 +5162,12 @@ jobs:
                                       let name = self.dyld.retros_trace_symbol(&self.bins, svc_pc, svc).unwrap_or("<unknown>");
                                       let lr = self.cpu.regs()[cpu::Cpu::LR];
                                       if retros_loader_keep_call(name) {
-                                          Some(format!("{} pc={:#010x} lr={:#010x}", name, svc_pc, lr))
+                                          if matches!(name, "_malloc" | "_calloc" | "_realloc" | "_memset" | "_dladdr" | "_usleep" | "_pthread_attr_setstacksize") {
+                                              let regs = self.cpu.regs();
+                                              Some(format!("{} pc={:#010x} lr={:#010x} args={:#x},{:#x},{:#x},{:#x}", name, svc_pc, lr, regs[0], regs[1], regs[2], regs[3]))
+                                          } else {
+                                              Some(format!("{} pc={:#010x} lr={:#010x}", name, svc_pc, lr))
+                                          }
                                       } else { None }
                                   } else { None };
                                   if let Some(ref call) = loader_call { retros_loader_record(format!("enter {}", call)); }
@@ -5156,7 +5180,7 @@ jobs:
           # Keep the trace useful even if the worker has not exited normally.
           replace(env, '                log!("RetrOS startup trace: returning to dashboard");', '''                        log!("RetrOS startup trace: returning to dashboard");
                                   if self.threads.get(1).is_some_and(|thread| thread.is_alive()) { retros_loader_dump(); }''')
-          print('RetrOS 0.0.15 loader trace patch anchors verified')
+          print('RetrOS 0.0.16 loader trace patch anchors verified')
           PYLOADER
           git diff --check
           git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
@@ -5194,8 +5218,89 @@ jobs:
           if s.count(old) != 1:
               raise SystemExit('vsnprintf instrumentation anchor mismatch')
           p.write_text(s.replace(old, new))
-          print('RetrOS 0.0.15 formatted startup diagnostics preflight passed')
+          print('RetrOS 0.0.16 formatted startup diagnostics preflight passed')
           PYMESSAGES
+          git diff --check
+          git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
+      - name: Verify Airplay configuration mapping and early startup
+        working-directory: upstream
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PYAIRPLAY' | tee -a "$GITHUB_WORKSPACE/output/compatibility-preflight.txt"
+          from pathlib import Path
+          import subprocess
+
+          def replace(path, old, new):
+              p = Path(path)
+              s = p.read_text()
+              if s.count(old) != 1:
+                  raise SystemExit(f'Airplay diagnostic anchor mismatch: {path}: {old[:80]!r}')
+              p.write_text(s.replace(old, new))
+
+          for path, sha in {
+              'src/environment.rs': 'e0e942922df236362c95d74610b5cbf4514c95d5',
+              'src/libc/dlfcn.rs': '8d524ead6189274e4063e8b1f0b70d19f129f81d',
+              'src/libc/sysctl.rs': '8d4b2d3668c4385351f64585742970ab3ce2ca4a',
+          }.items():
+              assert subprocess.check_output(['git','rev-parse','HEAD:'+path], text=True).strip() == sha
+
+          env = 'src/environment.rs'
+          replace(env, 'static ENVIRONMENT_INSTANCE_EXISTS: std::sync::atomic::AtomicBool =', '''// Inspect the mapped, unmodified Airplay data header. Never modify guest data.
+          fn retros_airplay_config_probe(executable: &mach_o::MachO, memory: &mem::Mem, stage: &str) {
+              let Some(section) = executable.get_section("s3e_data") else {
+                  log!("RetrOS Airplay config probe {}: s3e_data section absent", stage);
+                  return;
+              };
+              if section.size < 0x34 || section.addr.checked_add(section.size).is_none() {
+                  log!("RetrOS Airplay config probe {}: invalid section bounds", stage);
+                  return;
+              }
+              let header = memory.bytes_at(mem::Ptr::<u8, false>::from_bits(section.addr), 0x34);
+              if &header[..4] != b"XE3U" {
+                  log!("RetrOS Airplay config probe {}: unrecognized section header at {:#x}", stage, section.addr);
+                  return;
+              }
+              let offset = u32::from_le_bytes(header[0x2c..0x30].try_into().unwrap());
+              let length = u32::from_le_bytes(header[0x30..0x34].try_into().unwrap());
+              if offset < 0x34 || length == 0 || offset.checked_add(length).is_none_or(|end| end > section.size) {
+                  log!("RetrOS Airplay config probe {}: invalid config range offset={:#x} length={}", stage, offset, length);
+                  return;
+              }
+              let data = memory.bytes_at(mem::Ptr::<u8, false>::from_bits(section.addr + offset), length);
+              let fingerprint = data.iter().fold(2166136261u32, |h, &b| (h ^ u32::from(b)).wrapping_mul(16777619));
+              log!("RetrOS Airplay config probe {}: section={:#x} offset={:#x} length={} fnv1a={:08x}", stage, section.addr, offset, length, fingerprint);
+          }
+
+          static ENVIRONMENT_INSTANCE_EXISTS: std::sync::atomic::AtomicBool =''')
+          replace(env, '        airplay_sdk::fix_code_hash(&executable, &mut mem);', '''        if bundle.bundle_identifier() == "com.activision.callofduty" {
+                      retros_airplay_config_probe(&executable, &mem, "before-linking");
+                  }
+                  airplay_sdk::fix_code_hash(&executable, &mut mem);''')
+          replace(env, 'log!("RetrOS launch: late linking complete");', '''log!("RetrOS launch: late linking complete");
+                  if env.bundle.bundle_identifier() == "com.activision.callofduty" {
+                      retros_airplay_config_probe(&env.bins[0], &env.mem, "after-linking");
+                  }''')
+          # Confirm the runtime header address returned to legacy code inspecting its own image.
+          replace('src/libc/dlfcn.rs', '    let bin = &env.bins[bin_idx];\n    let file_name = if bin_idx == 0 {', '''    let bin = &env.bins[bin_idx];
+              if env.bundle.bundle_identifier() == "com.activision.callofduty" && env.startup_time.elapsed().as_secs() < 15 {
+                  static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+                  if CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 64 {
+                      log!("RetrOS Airplay dladdr: thread={} address={:#x} base={:#x} image={}", env.current_thread, addr, base, bin.name);
+                  }
+              }
+              let file_name = if bin_idx == 0 {''')
+          # Identify the legacy hardware queries without changing the simulated device.
+          replace('src/libc/sysctl.rs', '    let name_str = env.mem.cstr_at_utf8(name).unwrap();\n    log_dbg!(', '''    let name_str = env.mem.cstr_at_utf8(name).unwrap();
+              if env.bundle.bundle_identifier() == "com.activision.callofduty" && env.startup_time.elapsed().as_secs() < 15 {
+                  static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+                  if CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 64 {
+                      log!("RetrOS Airplay sysctl: thread={} name={:?}", env.current_thread, name_str);
+                  }
+              }
+              log_dbg!(''')
+          print('RetrOS 0.0.16 Airplay config diagnostics preflight passed')
+          PYAIRPLAY
           git diff --check
           git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
       - name: Compile ARM64 iPhone application
@@ -5234,9 +5339,9 @@ jobs:
           # Ad-hoc signing preserves entitlement metadata for a local re-signer.
           codesign --force --sign - --entitlements upstream/iphone/iDared32bit/iDared32bit.entitlements "$dst"
           codesign -d --entitlements :- "$dst" > "$GITHUB_WORKSPACE/output/requested-entitlements.plist" 2>> "$GITHUB_WORKSPACE/output/bundle.txt"
-          (cd "$stage" && ditto -c -k --norsrc --keepParent Payload "$GITHUB_WORKSPACE/output/0.0.15.ipa")
-          unzip -t "$GITHUB_WORKSPACE/output/0.0.15.ipa" > /dev/null
-          (cd "$GITHUB_WORKSPACE/output" && shasum -a 256 0.0.15.ipa > SHA256.txt)
+          (cd "$stage" && ditto -c -k --norsrc --keepParent Payload "$GITHUB_WORKSPACE/output/0.0.16.ipa")
+          unzip -t "$GITHUB_WORKSPACE/output/0.0.16.ipa" > /dev/null
+          (cd "$GITHUB_WORKSPACE/output" && shasum -a 256 0.0.16.ipa > SHA256.txt)
           git -C upstream diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
       - name: Upload build diagnostics
         if: always()
@@ -5253,7 +5358,7 @@ jobs:
       - name: Upload test IPA
         uses: actions/upload-artifact@v4
         with:
-          name: retros-0.0.15
-          path: output/0.0.15.ipa
+          name: retros-0.0.16
+          path: output/0.0.16.ipa
           if-no-files-found: error
           retention-days: 3
