@@ -1,4 +1,4 @@
-name: RetrOS 0.0.18
+name: RetrOS 0.0.20
 on:
   workflow_dispatch:
     inputs:
@@ -3288,7 +3288,7 @@ jobs:
 
           # Diagnostics are development defaults, independent of a recreated user file.
           # Existing user options still take precedence, as before.
-          replace('src/lib.rs', '    let user_options_path = paths::user_data_base_path().join(paths::user_options_file());', '''    echo!("RetrOS development build 0.0.18");
+          replace('src/lib.rs', '    let user_options_path = paths::user_data_base_path().join(paths::user_options_file());', '''    echo!("RetrOS development build 0.0.20");
               if app_id == "com.gamevil.zenonia2" {
                   apply_options(
                       &b"com.gamevil.zenonia2: --dump=linking-info --dump-file=ZENONIA2-Compatibility.txt\\n"[..],
@@ -3331,13 +3331,13 @@ jobs:
           for path, sha in expected.items():
               actual = subprocess.check_output(['git','rev-parse','HEAD:'+path],text=True).strip()
               if actual != sha:
-                  raise SystemExit(f'0.0.18 source mismatch {path}: {actual}')
+                  raise SystemExit(f'0.0.20 source mismatch {path}: {actual}')
 
           def replace(path, old, new, count=1):
               p = Path(path)
               s = p.read_text()
               if s.count(old) != count:
-                  raise SystemExit(f'0.0.18 patch mismatch {path}: {old[:100]!r} expected {count} found {s.count(old)}')
+                  raise SystemExit(f'0.0.20 patch mismatch {path}: {old[:100]!r} expected {count} found {s.count(old)}')
               p.write_text(s.replace(old,new))
 
           color = 'src/frameworks/core_graphics/cg_color.rs'
@@ -3960,7 +3960,7 @@ jobs:
               'src/frameworks/foundation.rs':['ns_number_formatter::CLASSES'],
               'src/objc.rs':['export_c_func!(objc_enumerationMutation(_))'],
               'src/libc/arpa/inet.rs':['export_c_func!(inet_ntoa(_))'],
-              'src/lib.rs':['RetrOS development build 0.0.18','--dump=linking-info --dump-file=ZENONIA2-Compatibility.txt'],
+              'src/lib.rs':['RetrOS development build 0.0.20','--dump=linking-info --dump-file=ZENONIA2-Compatibility.txt'],
           }
           for path, needles in checks.items():
               content = Path(path).read_text()
@@ -3974,7 +3974,7 @@ jobs:
               if line.startswith('+') and not line.startswith('+++'):
                   if re.search(r'=>\s*(?:log|log_dbg|log_no_panic|echo|echo_no_panic)!\s*\(', line[1:]):
                       raise SystemExit(f'Logging macro must use a block in a match arm: {line}')
-          print('0.0.18 compatibility preflight passed: pattern rendering, numeric formatting, input traits, collection exception, prior patches')
+          print('0.0.20 compatibility preflight passed: pattern rendering, numeric formatting, input traits, collection exception, prior patches')
 
           # Test the exact pure-Rust helpers used by the compiled engine without building
           # a second copy of the emulator or downloading test libraries.
@@ -4064,20 +4064,20 @@ jobs:
           for path, sha in expected.items():
               actual = subprocess.check_output(['git','rev-parse','HEAD:'+path],text=True).strip()
               if actual != sha:
-                  raise SystemExit(f'0.0.18 upstream mismatch {path}: {actual}')
+                  raise SystemExit(f'0.0.20 upstream mismatch {path}: {actual}')
 
           def replace(path, old, new, count=1):
               p=Path(path); s=p.read_text()
               if s.count(old)!=count:
-                  raise SystemExit(f'0.0.18 patch mismatch {path}: {old[:100]!r}, expected {count}, found {s.count(old)}')
+                  raise SystemExit(f'0.0.20 patch mismatch {path}: {old[:100]!r}, expected {count}, found {s.count(old)}')
               p.write_text(s.replace(old,new))
 
           options='src/options.rs'
           replace(options,'    pub fps_limit: Option<f64>,','''    pub fps_limit: Option<f64>,
-              // Per-game opt-in; other titles retain upstream lifecycle and filtering.
+              // Suspend all guest apps by default; filtering remains per-game.
               pub legacy_suspend_on_background: bool,
               pub legacy_nearest_present: bool,''')
-          replace(options,'            force_composition: false,','''            legacy_suspend_on_background: false,
+          replace(options,'            force_composition: false,','''            legacy_suspend_on_background: true,
                       legacy_nearest_present: false,
                       force_composition: false,''')
           replace(options,'        } else if arg == "--force-composition" {','''        } else if arg == "--legacy-suspend-on-background" {
@@ -4361,7 +4361,7 @@ jobs:
 
           # Check all the new paths before compiling, and guard the previous hotfix.
           checks={
-              options:['legacy_suspend_on_background: false','--legacy-exit-on-background','--legacy-linear-filter'],
+              options:['legacy_suspend_on_background: true','--legacy-exit-on-background','--legacy-linear-filter'],
               'src/lib.rs':['--scale-hack=2 --fps-limit=30','options.network_access = false','options.dumping_options.linking_info = true'],
               app:['notify_legacy_lifecycle(env, 0);','notify_legacy_lifecycle(env, 3);','defaults synchronize','wait_for_legacy_foreground()'],
               audio:['legacy_suspended: false','if self.legacy_suspended {','set_legacy_suspended'],
@@ -4374,8 +4374,8 @@ jobs:
           for path, needles in checks.items():
               content=Path(path).read_text()
               for needle in needles:
-                  if needle not in content: raise SystemExit(f'0.0.18 regression: {path}: {needle}')
-          print('0.0.18 gameplay/lifecycle preflight passed')
+                  if needle not in content: raise SystemExit(f'0.0.20 regression: {path}: {needle}')
+          print('0.0.20 gameplay/lifecycle preflight passed')
           PYLIFECYCLE
           git diff --check
           git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
@@ -4597,7 +4597,7 @@ jobs:
                           VStack(alignment: .leading, spacing: 2) {
                               Text("RetrOS").font(.system(size: 25, weight: .semibold))
                                   .foregroundColor(.white)
-                              Text("0.0.18 · Unofficial")
+                              Text("0.0.20 · Unofficial")
                                   .font(.system(size: 11, weight: .medium))
                                   .foregroundColor(Color(white: 0.60))
                           }
@@ -4672,6 +4672,20 @@ jobs:
               }
           }
 
+          private struct RetrOSIconGloss: Shape {
+              func path(in rect: CGRect) -> Path {
+                  let w = rect.width, h = rect.height
+                  var p = Path()
+                  p.move(to: .zero)
+                  p.addLine(to: CGPoint(x: w, y: 0))
+                  p.addLine(to: CGPoint(x: w, y: h * 0.43))
+                  p.addQuadCurve(to: CGPoint(x: 0, y: h * 0.43),
+                                 control: CGPoint(x: w * 0.5, y: h * 0.68))
+                  p.closeSubpath()
+                  return p
+              }
+          }
+
           struct IconGrid: View {
               @ObservedObject var model: PickerModel
               let layout: PickerLayout
@@ -4725,6 +4739,16 @@ jobs:
                               Image(uiImage: model.icons[app])
                                   .resizable().scaledToFill()
                                   .frame(width: iconFrame.width, height: iconFrame.height)
+                                  .overlay(
+                                      RetrOSIconGloss().fill(
+                                          LinearGradient(stops: [
+                                              .init(color: .white.opacity(0.46), location: 0),
+                                              .init(color: .white.opacity(0.19), location: 0.36),
+                                              .init(color: .white.opacity(0.09), location: 0.58),
+                                              .init(color: .clear, location: 1)
+                                          ], startPoint: .top, endPoint: .bottom)
+                                      ).allowsHitTesting(false)
+                                  )
                                   .clipShape(RoundedRectangle(cornerRadius: iconFrame.width * 0.20))
                                   .overlay(RoundedRectangle(cornerRadius: iconFrame.width * 0.20)
                                       .strokeBorder(Color.white.opacity(0.16), lineWidth: 0.7))
@@ -4922,7 +4946,7 @@ jobs:
           lib='src/lib.rs'
           replace(lib,'    let user_options_path = paths::user_data_base_path().join(paths::user_options_file());','''    if app_id == "com.activision.callofduty" {
                   apply_options(
-                      &b"com.activision.callofduty: --legacy-skip-intro\\n"[..],
+                      &b"com.activision.callofduty: --legacy-skip-intro --legacy-suspend-on-background\\n"[..],
                       "RetrOS Zombies startup defaults", &mut options, app_id,
                   )?;
               }
@@ -4931,8 +4955,8 @@ jobs:
                   options.network_access = false;
                   options.dumping_options.linking_info = true;
                   options.dumping_file = paths::user_data_base_path().join("COD-Zombies-Compatibility.txt");
-                  echo!("RetrOS Zombies launch: intro bypass={}, fps={:?}, scale={}",
-                      options.legacy_skip_intro, options.fps_limit, options.scale_hack.get());
+                  echo!("RetrOS Zombies launch: intro bypass={}, fps={:?}, scale={}, suspend={}",
+                      options.legacy_skip_intro, options.fps_limit, options.scale_hack.get(), options.legacy_suspend_on_background);
               }
               echo!("RetrOS launch: constructing environment for {}", app_id);
               let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -4964,7 +4988,8 @@ jobs:
           assert '.repeatForever(autoreverses: true)' not in swift[swift.index('private struct RetrOSWiggle'):swift.index('/// Marks a game that crashed')]
           assert 'wiggle = editing' not in swift
           assert 'COD-Zombies-Compatibility.txt' in Path(lib).read_text()
-          print('RetrOS 0.0.18 animation and Zombies startup preflight passed')
+          assert 'com.activision.callofduty: --legacy-skip-intro --legacy-suspend-on-background' in Path(lib).read_text()
+          print('RetrOS 0.0.20 animation and Zombies startup preflight passed')
           PYZOMBIES
           xcrun swiftc -frontend -parse iphone/iDared32bit/AppPicker.swift
           git diff --check
@@ -4980,7 +5005,7 @@ jobs:
           def replace(path,old,new):
               p=Path(path); s=p.read_text()
               if s.count(old)!=1:
-                  raise SystemExit(f'0.0.18 patch mismatch {path}: {old[:120]!r} found {s.count(old)}')
+                  raise SystemExit(f'0.0.20 patch mismatch {path}: {old[:120]!r} found {s.count(old)}')
               p.write_text(s.replace(old,new))
           env='src/environment.rs'
           assert subprocess.check_output(['git','rev-parse','HEAD:'+env],text=True).strip()=='e0e942922df236362c95d74610b5cbf4514c95d5'
@@ -5035,7 +5060,7 @@ jobs:
                       log!("RetrOS startup main-thread request completed: thread={}", env.current_thread);
                   }
               }''')
-          print('RetrOS 0.0.18 scheduler correction and startup diagnostic preflight passed')
+          print('RetrOS 0.0.20 scheduler correction and startup diagnostic preflight passed')
           PYTHREADS
           git diff --check
           git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
@@ -5180,7 +5205,7 @@ jobs:
           # Keep the trace useful even if the worker has not exited normally.
           replace(env, '                log!("RetrOS startup trace: returning to dashboard");', '''                        log!("RetrOS startup trace: returning to dashboard");
                                   if self.threads.get(1).is_some_and(|thread| thread.is_alive()) { retros_loader_dump(); }''')
-          print('RetrOS 0.0.18 loader trace patch anchors verified')
+          print('RetrOS 0.0.20 loader trace patch anchors verified')
           PYLOADER
           git diff --check
           git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
@@ -5218,7 +5243,7 @@ jobs:
           if s.count(old) != 1:
               raise SystemExit('vsnprintf instrumentation anchor mismatch')
           p.write_text(s.replace(old, new))
-          print('RetrOS 0.0.18 formatted startup diagnostics preflight passed')
+          print('RetrOS 0.0.20 formatted startup diagnostics preflight passed')
           PYMESSAGES
           git diff --check
           git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
@@ -5299,7 +5324,7 @@ jobs:
                   }
               }
               log_dbg!(''')
-          print('RetrOS 0.0.18 Airplay config diagnostics preflight passed')
+          print('RetrOS 0.0.20 Airplay config diagnostics preflight passed')
           PYAIRPLAY
           git diff --check
           git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
@@ -5381,7 +5406,7 @@ jobs:
                                               self.threads[self.current_thread].call_entry_sps.last()));
                                       }
                                       let mut regs = *self.cpu.regs();''')
-          print('RetrOS 0.0.18 alternate stack compatibility patch applied')
+          print('RetrOS 0.0.20 alternate stack compatibility patch applied')
           PYFIBER
           git diff --check
           git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
@@ -5398,7 +5423,7 @@ jobs:
               p = Path(path)
               s = p.read_text()
               if s.count(old) != 1:
-                  raise SystemExit(f'0.0.18 patch anchor mismatch: {path}: {old[:100]!r}')
+                  raise SystemExit(f'0.0.20 patch anchor mismatch: {path}: {old[:100]!r}')
               p.write_text(s.replace(old, new))
           
           for path, sha in {
@@ -5412,7 +5437,7 @@ jobs:
           replace('src/environment.rs', '        airplay_sdk::fix_code_hash(&executable, &mut mem);', '        let legacy_code_snapshot = airplay_sdk::prepare_legacy_code_snapshot(&executable, &mem);\n        airplay_sdk::fix_code_hash(&executable, &mut mem);')
           replace('src/environment.rs', '        dyld::Dyld::do_late_linking(&mut env);', '        dyld::Dyld::do_late_linking(&mut env);\n        if let Some(snapshot) = legacy_code_snapshot {\n            airplay_sdk::install_legacy_code_snapshot(snapshot, &mut env.mem);\n        }')
           replace('src/environment.rs', '        if self.gdb_server.is_none() {\n            panic!("Error during CPU execution: {error:?}");', '        if self.gdb_server.is_none() {\n            if self.bundle.bundle_identifier() == "com.activision.callofduty" {\n                log!("RetrOS CPU fault: dumping retained startup trace before panic");\n                retros_loader_dump();\n            }\n            panic!("Error during CPU execution: {error:?}");')
-          print('RetrOS 0.0.18 original-code snapshot and crash trace applied')
+          print('RetrOS 0.0.20 original-code snapshot and crash trace applied')
           PYAIRHASH
           git diff --check
           git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
@@ -5452,9 +5477,9 @@ jobs:
           # Ad-hoc signing preserves entitlement metadata for a local re-signer.
           codesign --force --sign - --entitlements upstream/iphone/iDared32bit/iDared32bit.entitlements "$dst"
           codesign -d --entitlements :- "$dst" > "$GITHUB_WORKSPACE/output/requested-entitlements.plist" 2>> "$GITHUB_WORKSPACE/output/bundle.txt"
-          (cd "$stage" && ditto -c -k --norsrc --keepParent Payload "$GITHUB_WORKSPACE/output/0.0.18.ipa")
-          unzip -t "$GITHUB_WORKSPACE/output/0.0.18.ipa" > /dev/null
-          (cd "$GITHUB_WORKSPACE/output" && shasum -a 256 0.0.18.ipa > SHA256.txt)
+          (cd "$stage" && ditto -c -k --norsrc --keepParent Payload "$GITHUB_WORKSPACE/output/0.0.20.ipa")
+          unzip -t "$GITHUB_WORKSPACE/output/0.0.20.ipa" > /dev/null
+          (cd "$GITHUB_WORKSPACE/output" && shasum -a 256 0.0.20.ipa > SHA256.txt)
           git -C upstream diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
       - name: Upload build diagnostics
         if: always()
@@ -5471,7 +5496,7 @@ jobs:
       - name: Upload test IPA
         uses: actions/upload-artifact@v4
         with:
-          name: retros-0.0.18
-          path: output/0.0.18.ipa
+          name: retros-0.0.20
+          path: output/0.0.20.ipa
           if-no-files-found: error
           retention-days: 3
