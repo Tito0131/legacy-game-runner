@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+RETROS_VERSION=0.0.24
 
 # Apply independent test branding
 (
@@ -3248,7 +3249,7 @@ pub const FUNCTIONS: FunctionExports = &[
 
 # Diagnostics are development defaults, independent of a recreated user file.
 # Existing user options still take precedence, as before.
-replace('src/lib.rs', '    let user_options_path = paths::user_data_base_path().join(paths::user_options_file());', '''    echo!("RetrOS development build 0.0.23");
+replace('src/lib.rs', '    let user_options_path = paths::user_data_base_path().join(paths::user_options_file());', '''    echo!("RetrOS development build 0.0.24");
     if app_id == "com.gamevil.zenonia2" {
         apply_options(
             &b"com.gamevil.zenonia2: --dump=linking-info --dump-file=ZENONIA2-Compatibility.txt\\n"[..],
@@ -3292,13 +3293,13 @@ expected = {
 for path, sha in expected.items():
     actual = subprocess.check_output(['git','rev-parse','HEAD:'+path],text=True).strip()
     if actual != sha:
-        raise SystemExit(f'0.0.23 source mismatch {path}: {actual}')
+        raise SystemExit(f'0.0.24 source mismatch {path}: {actual}')
 
 def replace(path, old, new, count=1):
     p = Path(path)
     s = p.read_text()
     if s.count(old) != count:
-        raise SystemExit(f'0.0.23 patch mismatch {path}: {old[:100]!r} expected {count} found {s.count(old)}')
+        raise SystemExit(f'0.0.24 patch mismatch {path}: {old[:100]!r} expected {count} found {s.count(old)}')
     p.write_text(s.replace(old,new))
 
 color = 'src/frameworks/core_graphics/cg_color.rs'
@@ -3921,7 +3922,7 @@ checks = {
     'src/frameworks/foundation.rs':['ns_number_formatter::CLASSES'],
     'src/objc.rs':['export_c_func!(objc_enumerationMutation(_))'],
     'src/libc/arpa/inet.rs':['export_c_func!(inet_ntoa(_))'],
-    'src/lib.rs':['RetrOS development build 0.0.23','--dump=linking-info --dump-file=ZENONIA2-Compatibility.txt'],
+    'src/lib.rs':['RetrOS development build 0.0.24','--dump=linking-info --dump-file=ZENONIA2-Compatibility.txt'],
 }
 for path, needles in checks.items():
     content = Path(path).read_text()
@@ -3935,7 +3936,7 @@ for line in patch.splitlines():
     if line.startswith('+') and not line.startswith('+++'):
         if re.search(r'=>\s*(?:log|log_dbg|log_no_panic|echo|echo_no_panic)!\s*\(', line[1:]):
             raise SystemExit(f'Logging macro must use a block in a match arm: {line}')
-print('0.0.23 compatibility preflight passed: pattern rendering, numeric formatting, input traits, collection exception, prior patches')
+print('0.0.24 compatibility preflight passed: pattern rendering, numeric formatting, input traits, collection exception, prior patches')
 
 # Test the exact pure-Rust helpers used by the compiled engine without building
 # a second copy of the emulator or downloading test libraries.
@@ -4026,12 +4027,12 @@ expected = {
 for path, sha in expected.items():
     actual = subprocess.check_output(['git','rev-parse','HEAD:'+path],text=True).strip()
     if actual != sha:
-        raise SystemExit(f'0.0.23 upstream mismatch {path}: {actual}')
+        raise SystemExit(f'0.0.24 upstream mismatch {path}: {actual}')
 
 def replace(path, old, new, count=1):
     p=Path(path); s=p.read_text()
     if s.count(old)!=count:
-        raise SystemExit(f'0.0.23 patch mismatch {path}: {old[:100]!r}, expected {count}, found {s.count(old)}')
+        raise SystemExit(f'0.0.24 patch mismatch {path}: {old[:100]!r}, expected {count}, found {s.count(old)}')
     p.write_text(s.replace(old,new))
 
 options='src/options.rs'
@@ -4336,8 +4337,8 @@ checks={
 for path, needles in checks.items():
     content=Path(path).read_text()
     for needle in needles:
-        if needle not in content: raise SystemExit(f'0.0.23 regression: {path}: {needle}')
-print('0.0.23 gameplay/lifecycle preflight passed')
+        if needle not in content: raise SystemExit(f'0.0.24 regression: {path}: {needle}')
+print('0.0.24 gameplay/lifecycle preflight passed')
 PYLIFECYCLE
 git diff --check
 git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
@@ -4560,7 +4561,7 @@ header='''struct Header: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("RetrOS").font(.system(size: 25, weight: .semibold))
                         .foregroundColor(.white)
-                    Text("0.0.23 · Unofficial")
+                    Text("0.0.24 · Unofficial")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundColor(Color(white: 0.60))
                 }
@@ -4953,7 +4954,7 @@ assert '.repeatForever(autoreverses: true)' not in swift[swift.index('private st
 assert 'wiggle = editing' not in swift
 assert 'COD-Zombies-Compatibility.txt' in Path(lib).read_text()
 assert 'com.activision.callofduty: --legacy-skip-intro --legacy-suspend-on-background' in Path(lib).read_text()
-print('RetrOS 0.0.23 animation and Zombies startup preflight passed')
+print('RetrOS 0.0.24 animation and Zombies startup preflight passed')
 PYZOMBIES
 xcrun swiftc -frontend -parse iphone/iDared32bit/AppPicker.swift
 git diff --check
@@ -4970,7 +4971,7 @@ import subprocess
 def replace(path,old,new):
     p=Path(path); s=p.read_text()
     if s.count(old)!=1:
-        raise SystemExit(f'0.0.23 patch mismatch {path}: {old[:120]!r} found {s.count(old)}')
+        raise SystemExit(f'0.0.24 patch mismatch {path}: {old[:120]!r} found {s.count(old)}')
     p.write_text(s.replace(old,new))
 env='src/environment.rs'
 assert subprocess.check_output(['git','rev-parse','HEAD:'+env],text=True).strip()=='e0e942922df236362c95d74610b5cbf4514c95d5'
@@ -5025,7 +5026,7 @@ replace(obj,'    let run_loop: id = msg_class![env; NSRunLoop mainRunLoop];\n   
             log!("RetrOS startup main-thread request completed: thread={}", env.current_thread);
         }
     }''')
-print('RetrOS 0.0.23 scheduler correction and startup diagnostic preflight passed')
+print('RetrOS 0.0.24 scheduler correction and startup diagnostic preflight passed')
 PYTHREADS
 git diff --check
 git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
@@ -5171,7 +5172,7 @@ replace(env, '                if thread.is_alive() {\n                    log!("
 # Keep the trace useful even if the worker has not exited normally.
 replace(env, '                log!("RetrOS startup trace: returning to dashboard");', '''                        log!("RetrOS startup trace: returning to dashboard");
                         if self.threads.get(1).is_some_and(|thread| thread.is_alive()) { retros_loader_dump(); }''')
-print('RetrOS 0.0.23 loader trace patch anchors verified')
+print('RetrOS 0.0.24 loader trace patch anchors verified')
 PYLOADER
 git diff --check
 git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
@@ -5210,7 +5211,7 @@ new = '''    let res = printf_inner::<false, _>(env, |mem, idx| mem.read(format 
 if s.count(old) != 1:
     raise SystemExit('vsnprintf instrumentation anchor mismatch')
 p.write_text(s.replace(old, new))
-print('RetrOS 0.0.23 formatted startup diagnostics preflight passed')
+print('RetrOS 0.0.24 formatted startup diagnostics preflight passed')
 PYMESSAGES
 git diff --check
 git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
@@ -5292,7 +5293,7 @@ replace('src/libc/sysctl.rs', '    let name_str = env.mem.cstr_at_utf8(name).unw
         }
     }
     log_dbg!(''')
-print('RetrOS 0.0.23 Airplay config diagnostics preflight passed')
+print('RetrOS 0.0.24 Airplay config diagnostics preflight passed')
 PYAIRPLAY
 git diff --check
 git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
@@ -5375,7 +5376,7 @@ replace('src/environment.rs', '                        if self.is_outside_curren
                                     self.threads[self.current_thread].call_entry_sps.last()));
                             }
                             let mut regs = *self.cpu.regs();''')
-print('RetrOS 0.0.23 alternate stack compatibility patch applied')
+print('RetrOS 0.0.24 alternate stack compatibility patch applied')
 PYFIBER
 git diff --check
 git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
@@ -5393,7 +5394,7 @@ def replace(path, old, new):
     p = Path(path)
     s = p.read_text()
     if s.count(old) != 1:
-        raise SystemExit(f'0.0.23 patch anchor mismatch: {path}: {old[:100]!r}')
+        raise SystemExit(f'0.0.24 patch anchor mismatch: {path}: {old[:100]!r}')
     p.write_text(s.replace(old, new))
 
 for path, sha in {
@@ -5407,7 +5408,7 @@ p.write_text(p.read_text() + '\n// Stripped Airplay 4.3 hash routine variant. Th
 replace('src/environment.rs', '        airplay_sdk::fix_code_hash(&executable, &mut mem);', '        let legacy_code_snapshot = airplay_sdk::prepare_legacy_code_snapshot(&executable, &mem);\n        airplay_sdk::fix_code_hash(&executable, &mut mem);')
 replace('src/environment.rs', '        dyld::Dyld::do_late_linking(&mut env);', '        dyld::Dyld::do_late_linking(&mut env);\n        if let Some(snapshot) = legacy_code_snapshot {\n            airplay_sdk::install_legacy_code_snapshot(snapshot, &mut env.mem);\n        }')
 replace('src/environment.rs', '        if self.gdb_server.is_none() {\n            panic!("Error during CPU execution: {error:?}");', '        if self.gdb_server.is_none() {\n            if self.bundle.bundle_identifier() == "com.activision.callofduty" {\n                log!("RetrOS CPU fault: dumping retained startup trace before panic");\n                retros_loader_dump();\n            }\n            panic!("Error during CPU execution: {error:?}");')
-print('RetrOS 0.0.23 original-code snapshot and crash trace applied')
+print('RetrOS 0.0.24 original-code snapshot and crash trace applied')
 PYAIRHASH
 git diff --check
 git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
@@ -5429,13 +5430,13 @@ for path, sha in {
 }.items():
     actual = subprocess.check_output(['git','rev-parse','HEAD:'+path], text=True).strip()
     if actual != sha:
-        raise SystemExit(f'0.0.23 source mismatch: {path}: {actual}')
+        raise SystemExit(f'0.0.24 source mismatch: {path}: {actual}')
 
 def replace(path, old, new):
     p = Path(path)
     s = p.read_text()
     if s.count(old) != 1:
-        raise SystemExit(f'0.0.23 patch anchor mismatch: {path}: {old[:120]!r}')
+        raise SystemExit(f'0.0.24 patch anchor mismatch: {path}: {old[:120]!r}')
     p.write_text(s.replace(old, new))
 
 # Apple defines sel_getUid and sel_registerName equivalently.
@@ -5542,8 +5543,8 @@ for path, needles in {
     source = Path(path).read_text()
     for needle in needles:
         if needle not in source:
-            raise SystemExit(f'0.0.23 preflight failure: {path}: {needle}')
-print('RetrOS 0.0.23 selector registration and main-queue compatibility preflight passed')
+            raise SystemExit(f'0.0.24 preflight failure: {path}: {needle}')
+print('RetrOS 0.0.24 selector registration and main-queue compatibility preflight passed')
 PYMAINQUEUE
 git diff --check
 git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
@@ -5563,13 +5564,13 @@ for path, sha in {
 }.items():
     actual = subprocess.check_output(['git','rev-parse','HEAD:'+path], text=True).strip()
     if actual != sha:
-        raise SystemExit(f'0.0.23 source mismatch: {path}: {actual}')
+        raise SystemExit(f'0.0.24 source mismatch: {path}: {actual}')
 
 def replace(path, old, new, count=1):
     p = Path(path)
     s = p.read_text()
     if s.count(old) != count:
-        raise SystemExit(f'0.0.23 anchor mismatch {path}: {old[:120]!r} ({s.count(old)})')
+        raise SystemExit(f'0.0.24 anchor mismatch {path}: {old[:120]!r} ({s.count(old)})')
     p.write_text(s.replace(old, new))
 
 s = 'src/frameworks/foundation/ns_string.rs'
@@ -5738,7 +5739,7 @@ replace(n, '''@end
 };''')
 assert 'assert!(error.is_null()); // TODO: error handling' not in Path(s).read_text()
 assert 'addObserverForName:' in Path(n).read_text()
-print('RetrOS 0.0.23 NSString error-out and block notification observer preflight passed')
+print('RetrOS 0.0.24 NSString error-out and block notification observer preflight passed')
 PYFOUNDATION
 git diff --check
 git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
@@ -5817,15 +5818,142 @@ method = r'''// Search the original UTF-16 range before mutating, so replacement
 
 '''
 if s.count(anchor) != 1 or 'replaceOccurrencesOfString:' in s:
-    raise SystemExit('0.0.23 mutable replacement anchor mismatch')
+    raise SystemExit('0.0.24 mutable replacement anchor mismatch')
 p.write_text(s.replace(anchor, method + anchor, 1))
 n = Path('src/frameworks/foundation/ns_notification_center.rs').read_text()
 assert 'crate::objc::blocks::_Block_copy(env,' in n
 assert 'crate::objc::blocks::_Block_release(env,' in n
 assert 'msg![env; block copy]' not in n and 'msg![env; block release]' not in n
-print('RetrOS 0.0.23 mutable replacement and direct guest block lifecycle preflight passed')
+print('RetrOS 0.0.24 mutable replacement and direct guest block lifecycle preflight passed')
 PYMUTABLE
 git diff --check
 git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
 
 )
+
+# Apply NSFileHandle truncation and guest SjLj frame registration.
+(
+set -euo pipefail
+python3 - <<'PYFILEUNWIND' | tee -a "$GITHUB_WORKSPACE/output/compatibility-preflight.txt"
+from pathlib import Path
+
+def replace(path, old, new):
+    p = Path(path)
+    s = p.read_text()
+    if s.count(old) != 1:
+        raise SystemExit(f'0.0.24 source anchor mismatch {path}: {old[:100]!r}, found {s.count(old)}')
+    p.write_text(s.replace(old, new, 1))
+
+# Keep truncation inside the guest descriptor table and reject non-writable
+# descriptors before the backing GuestFile::set_len method can panic.
+p = 'src/libc/posix_io.rs'
+replace(p, '''fn ftruncate(env: &mut Environment, fd: FileDescriptor, len: off_t) -> i32 {
+    // TODO: handle errno properly
+    set_errno(env, 0);
+
+    let file = env.libc_state.posix_io.file_for_fd(fd).unwrap();
+    match file.file.set_len(len as u64) {
+        Ok(()) => 0,
+        Err(_) => -1, // TODO: set errno
+    }
+}''', '''pub fn ftruncate(env: &mut Environment, fd: FileDescriptor, len: off_t) -> i32 {
+    set_errno(env, 0);
+    if len < 0 {
+        set_errno(env, EINVAL);
+        return -1;
+    }
+    if fd < NORMAL_FILENO_BASE {
+        set_errno(env, EBADF);
+        return -1;
+    }
+    let Some(file) = env.libc_state.posix_io.file_for_fd(fd) else {
+        set_errno(env, EBADF);
+        return -1;
+    };
+    if file.status_flags & O_ACCMODE == O_RDONLY {
+        set_errno(env, EBADF);
+        return -1;
+    }
+    if !matches!(&file.file, GuestFile::File(_)) {
+        set_errno(env, EINVAL);
+        return -1;
+    }
+    let result = file.file.set_len(len as u64);
+    match result {
+        Ok(()) => 0,
+        Err(_) => { set_errno(env, EIO); -1 }
+    }
+}''')
+p = 'src/frameworks/foundation/ns_file_handle.rs'
+anchor = '- (i64)seekToEndOfFile {'
+replace(p, anchor, '''// The legacy Foundation API resizes the file and positions its handle
+// at the specified offset. Report failures as a guest NSException.
+- (())truncateFileAtOffset:(i64)offset {
+    let fd = env.objc.borrow::<NSFileHandleHostObject>(this).fd;
+    if posix_io::ftruncate(env, fd, offset) == -1
+        || posix_io::lseek(env, fd, offset, posix_io::SEEK_SET) == -1 {
+        let name = ns_string::get_static_str(env, "NSFileHandleOperationException");
+        let reason = ns_string::get_static_str(env, "Unable to truncate file at requested offset");
+        let exception: id = msg_class![env; NSException exceptionWithName:name reason:reason userInfo:nil];
+        crate::objc::objc_exception_throw(env, exception);
+    }
+}
+
+''' + anchor)
+
+# SjLj frame registration is a guest ABI operation, not host unwinding.
+# The first word of each 32-bit frame is the previous frame pointer.
+# State is isolated per guest Environment and per emulated thread.
+p = 'src/libc.rs'
+replace(p, '    crypto: crypto::State,', '    crypto: crypto::State,\n    cxxabi: cxxabi::State,')
+p = 'src/libc/cxxabi.rs'
+replace(p, 'use crate::mem::MutVoidPtr;', 'use crate::mem::{MutPtr, MutVoidPtr};\nuse std::collections::HashMap;')
+anchor = 'pub const FUNCTIONS: FunctionExports = &['
+replace(p, anchor, '''#[derive(Default)]
+pub struct State {
+    sjlj_top: HashMap<usize, u32>,
+}
+
+// Only registration and normal function exit are implemented here. Actual
+// C++ exception propagation still requires personality/landing-pad support.
+fn sjlj_register(env: &mut Environment, context: MutPtr<u32>) {
+    assert!(!context.is_null(), "SjLj registration with null context");
+    let thread = env.current_thread;
+    let previous = env.libc_state.cxxabi.sjlj_top.get(&thread).copied().unwrap_or(0);
+    env.mem.write(context, previous);
+    env.libc_state.cxxabi.sjlj_top.insert(thread, context.to_bits());
+}
+
+fn sjlj_unregister(env: &mut Environment, context: MutPtr<u32>) {
+    assert!(!context.is_null(), "SjLj unregistration with null context");
+    let thread = env.current_thread;
+    let previous = env.mem.read(context);
+    // The legacy ABI restores the registered frame's previous pointer.
+    if previous == 0 {
+        env.libc_state.cxxabi.sjlj_top.remove(&thread);
+    } else {
+        env.libc_state.cxxabi.sjlj_top.insert(thread, previous);
+    }
+}
+
+''' + anchor + '''
+    crate::export_c_func_aliased!("_Unwind_SjLj_Register", sjlj_register(_)),
+    crate::export_c_func_aliased!("_Unwind_SjLj_Unregister", sjlj_unregister(_)),''')
+assert 'truncateFileAtOffset:' in Path('src/frameworks/foundation/ns_file_handle.rs').read_text()
+assert 'pub fn ftruncate(' in Path('src/libc/posix_io.rs').read_text()
+assert 'cxxabi: cxxabi::State,' in Path('src/libc.rs').read_text()
+assert '"_Unwind_SjLj_Register"' in Path('src/libc/cxxabi.rs').read_text()
+assert '"_Unwind_SjLj_Unregister"' in Path('src/libc/cxxabi.rs').read_text()
+print('RetrOS 0.0.24 file truncation and SjLj registration preflight passed')
+PYFILEUNWIND
+git diff --check
+git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
+)
+
+# Expose the release version to subsequent workflow steps, after all patches
+# and preflight checks succeed. The workflow itself is now version-neutral.
+[[ "$RETROS_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
+grep -Fq "RetrOS development build $RETROS_VERSION" src/lib.rs
+grep -Fq "$RETROS_VERSION · Unofficial" iphone/iDared32bit/AppPicker.swift
+printf 'RETROS_VERSION=%s\n' "$RETROS_VERSION" >> "$GITHUB_ENV"
+printf '%s\n' "$RETROS_VERSION" > "$GITHUB_WORKSPACE/output/release-version.txt"
