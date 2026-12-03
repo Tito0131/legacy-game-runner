@@ -5950,6 +5950,148 @@ git diff --check
 git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
 )
 
+# RetrOS 0.0.25: offline startup, Objective-C property setters and XML plist.
+(
+set -euo pipefail
+python3 - <<'PYRETROS025'
+from pathlib import Path
+
+def replace(path, old, new):
+    p = Path(path)
+    source = p.read_text()
+    if source.count(old) != 1:
+        raise SystemExit(f'RetrOS 0.0.25 source anchor mismatch: {path}: {old[:100]!r}')
+    p.write_text(source.replace(old, new, 1))
+
+p = 'src/objc/properties.rs'
+replace(p, 'pub(super) fn objc_copyStruct(', '''pub(super) fn objc_setProperty_nonatomic(
+    env: &mut Environment, this: id, cmd: SEL, value: id, offset: GuestISize,
+) {
+    objc_setProperty(env, this, cmd, offset, value, false, 0);
+}
+
+pub(super) fn objc_setProperty_nonatomic_copy(
+    env: &mut Environment, this: id, cmd: SEL, value: id, offset: GuestISize,
+) {
+    objc_setProperty(env, this, cmd, offset, value, false, 1);
+}
+
+pub(super) fn objc_setProperty_atomic(
+    env: &mut Environment, this: id, cmd: SEL, value: id, offset: GuestISize,
+) {
+    objc_setProperty(env, this, cmd, offset, value, true, 0);
+}
+
+pub(super) fn objc_setProperty_atomic_copy(
+    env: &mut Environment, this: id, cmd: SEL, value: id, offset: GuestISize,
+) {
+    objc_setProperty(env, this, cmd, offset, value, true, 1);
+}
+
+pub(super) fn objc_copyStruct(''')
+p = 'src/objc.rs'
+replace(p, 'use properties::{ivar_list_t, objc_copyStruct, objc_getProperty, objc_setProperty};', '''use properties::{
+    ivar_list_t, objc_copyStruct, objc_getProperty, objc_setProperty,
+    objc_setProperty_nonatomic, objc_setProperty_nonatomic_copy,
+    objc_setProperty_atomic, objc_setProperty_atomic_copy,
+};''')
+replace(p, '    export_c_func!(objc_setProperty(_, _, _, _, _, _)),', '''    export_c_func!(objc_setProperty(_, _, _, _, _, _)),
+    export_c_func!(objc_setProperty_nonatomic(_, _, _, _)),
+    export_c_func!(objc_setProperty_nonatomic_copy(_, _, _, _)),
+    export_c_func!(objc_setProperty_atomic(_, _, _, _)),
+    export_c_func!(objc_setProperty_atomic_copy(_, _, _, _)),''')
+
+p = 'src/frameworks/foundation/ns_property_list_serialization.rs'
+replace(p, '''    assert_eq!(format, NSPropertyListBinaryFormat_v1_0); // TODO
+    assert!(error_string.is_null()); // TODO
+
+    let value = serialize_plist(env, plist);
+    log_dbg!("dataFromPropertyList value {:?}", value);
+    let mut buf = Vec::new();
+    value.to_writer_binary(&mut buf).unwrap();''', '''    if !error_string.is_null() {
+        env.mem.write(error_string, nil);
+    }
+    if plist == nil || (format != NSPropertyListXMLFormat_v1_0
+        && format != NSPropertyListBinaryFormat_v1_0) {
+        if !error_string.is_null() {
+            let error = ns_string::from_rust_string(env, "Invalid property list or unsupported format".to_owned());
+            let error = autorelease(env, error);
+            env.mem.write(error_string, error);
+        }
+        return nil;
+    }
+
+    let value = serialize_plist(env, plist);
+    log_dbg!("dataFromPropertyList value {:?}", value);
+    let mut buf = Vec::new();
+    let result = match format {
+        NSPropertyListXMLFormat_v1_0 => value.to_writer_xml(&mut buf),
+        NSPropertyListBinaryFormat_v1_0 => value.to_writer_binary(&mut buf),
+        _ => unreachable!(),
+    };
+    if let Err(error) = result {
+        log!("Property list encoding failed: {}", error);
+        if !error_string.is_null() {
+            let message = ns_string::from_rust_string(env, error.to_string());
+            let message = autorelease(env, message);
+            env.mem.write(error_string, message);
+        }
+        return nil;
+    }''')
+
+p = 'src/objc/messages.rs'
+replace(p, '''    match imp {
+        IMP::Host(host_imp) => {''', '''    // The obsolete Gamevil profile upload throws when its server is unavailable.
+    // Only bypass this guest method for the two affected games, while offline,
+    // with a verified void or boolean-compatible return ABI. No global exception
+    // suppression and no changes to local save or general socket operations.
+    if matches!(&imp, IMP::Guest(_))
+        && super2.is_none()
+        && !env.options.network_access
+        && matches!(env.bundle.bundle_identifier(), "com.gamevil.Zenonia" | "com.gamevil.zenonia2")
+        && selector.as_str(&env.mem) == "sendProfileData"
+    {
+        let signature = env.objc.class_get_method_signature(orig_class, selector)
+            .and_then(|ptr| env.mem.cstr_at_utf8(*ptr).ok());
+        if signature.is_some_and(|s| matches!(s.as_bytes().first().copied(), Some(b'v' | b'c' | b'B'))) {
+            log!("RetrOS offline compatibility: skipped obsolete sendProfileData");
+            env.cpu.regs_mut()[0..2].fill(0);
+            return;
+        }
+    }
+
+    match imp {
+        IMP::Host(host_imp) => {''')
+
+p = 'src/libc/stdlib.rs'
+replace(p, 'fn exit(env: &mut Environment, exit_code: i32) {', '''// abort is non-returning. Never pretend a failed assertion succeeded.
+fn abort(_env: &mut Environment) {
+    panic!("Guest called abort() (fatal guest error)");
+}
+
+fn exit(env: &mut Environment, exit_code: i32) {''')
+replace(p, '    export_c_func!(exit(_)),', '''    export_c_func!(exit(_)),
+    export_c_func!(abort()),''')
+
+p = 'src/frameworks/foundation/ns_log.rs'
+replace(p, '    // TODO: Should we include a timestamp, like the real NSLog?', '''    // Suppress only the exact repetitive debug message in Zenonia 3.
+    if env.bundle.bundle_identifier() == "com.gamevil.zenonia3"
+        && String::from_utf8_lossy(&res).trim() == "NOT_REACHED"
+    {
+        log_once!("RetrOS: suppressing repeated Zenonia 3 NOT_REACHED debug messages");
+        return;
+    }
+    // TODO: Should we include a timestamp, like the real NSLog?''')
+# Update visible versions after the earlier baseline preflight checks.
+replace('src/lib.rs', 'RetrOS development build 0.0.24', 'RetrOS development build 0.0.25')
+replace('iphone/iDared32bit/AppPicker.swift', '0.0.24 · Unofficial', '0.0.25 · Unofficial')
+print('RetrOS 0.0.25 compatibility source anchors verified')
+PYRETROS025
+git diff --check
+git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
+)
+RETROS_VERSION=0.0.25
+
 # Expose the release version to subsequent workflow steps, after all patches
 # and preflight checks succeed. The workflow itself is now version-neutral.
 [[ "$RETROS_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
