@@ -6167,6 +6167,52 @@ git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
 )
 RETROS_VERSION=0.0.26
 
+# RetrOS 0.0.27: correct unavailable OpenAL procedure lookups for Flappy Bird.
+(
+set -euo pipefail
+python3 - <<'PYRETROS027' | tee -a "$GITHUB_WORKSPACE/output/compatibility-preflight.txt"
+from pathlib import Path
+
+def replace(path, old, new):
+    p = Path(path)
+    source = p.read_text()
+    if source.count(old) != 1:
+        raise SystemExit(f'RetrOS 0.0.27 source anchor mismatch: {path}: {old[:100]!r}')
+    p.write_text(source.replace(old, new, 1))
+
+# OpenAL procedure lookup is a capability query, not an invocation. Keep
+# real exported functions and the existing mixer-rate fallback intact.
+# For this guest, return NULL for any absent OpenAL entry point instead of
+# panicking. This handles both rendering-quality queries and future probes.
+# Do not fabricate callable pointers or hide actual function-call failures.
+replace('src/frameworks/openal.rs', '''        if env.bundle.bundle_identifier() == "com.dotgears.flap"
+            && mangled_func_name == "_alcMacOSXRenderingQuality"
+        {
+            log_once!("RetrOS OpenAL: optional Apple rendering quality extension unavailable; returning NULL");
+            return Ptr::null();
+        }''', '''        if env.bundle.bundle_identifier() == "com.dotgears.flap" {
+            log!("RetrOS OpenAL: unavailable procedure {}; returning NULL", mangled_func_name);
+            return Ptr::null();
+        }''')
+replace('src/lib.rs', 'RetrOS development build 0.0.26', 'RetrOS development build 0.0.27')
+replace('iphone/iDared32bit/AppPicker.swift', '0.0.26 · Unofficial', '0.0.27 · Unofficial')
+
+source = Path('src/frameworks/openal.rs').read_text()
+for needle in ['if env.bundle.bundle_identifier() == "com.dotgears.flap" {',
+               'RetrOS OpenAL: unavailable procedure {}; returning NULL',
+               'Request for procedure address for unimplemented OpenAL function',
+               'create_proc_address(', '"_alcMacOSMixerOutputRate"']:
+    if needle not in source:
+        raise SystemExit(f'RetrOS 0.0.27 OpenAL preflight missing {needle}')
+if '&& mangled_func_name == "_alcMacOSXRenderingQuality"' in source:
+    raise SystemExit('RetrOS 0.0.27 obsolete single-symbol guard still present')
+print('RetrOS 0.0.27 OpenAL procedure lookup compatibility preflight passed')
+PYRETROS027
+git diff --check
+git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
+)
+RETROS_VERSION=0.0.27
+
 # Expose the release version to subsequent workflow steps, after all patches
 # and preflight checks succeed. The workflow itself is now version-neutral.
 [[ "$RETROS_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
