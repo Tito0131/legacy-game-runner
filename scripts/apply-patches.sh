@@ -6092,6 +6092,81 @@ git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
 )
 RETROS_VERSION=0.0.25
 
+# RetrOS 0.0.26: per-title frame pacing and optional OpenAL extension lookup.
+(
+set -euo pipefail
+python3 - <<'PYRETROS026' | tee -a "$GITHUB_WORKSPACE/output/compatibility-preflight.txt"
+from pathlib import Path
+
+def replace(path, old, new):
+    p = Path(path)
+    source = p.read_text()
+    if source.count(old) != 1:
+        raise SystemExit(f'RetrOS 0.0.26 source anchor mismatch: {path}: {old[:100]!r}')
+    p.write_text(source.replace(old, new, 1))
+
+# Apply after the shipped and legacy development defaults, but before the
+# user's Options.txt and command-line options. Use the existing EAGL real-time
+# limiter; do not rescale clocks, audio, sleep, or guest CPU execution.
+replace('src/lib.rs', '    let user_options_path = paths::user_data_base_path().join(paths::user_options_file());', '''    // Initial native-speed calibration profiles for frame-dependent titles.
+    // These are frame ceilings, not a forced simulation rate. Games that
+    // already render below the ceiling are not accelerated.
+    let retros_pacing_fps = match app_id {
+        "com.gamevil.Zenonia" => Some(20.0),
+        "com.gamevil.zenonia2" | "com.gamevil.zenonia3" => Some(22.0),
+        "com.activision.callofduty" => Some(20.0),
+        "com.dotgears.flap" => Some(60.0),
+        _ => None,
+    };
+    if let Some(fps) = retros_pacing_fps {
+        options.fps_limit = Some(fps);
+        // Development calibration: report measured EAGL FPS using upstream's
+        // existing once-per-second counter; user options can override the cap.
+        options.print_fps = true;
+        echo!("RetrOS native-speed calibration: {} target ceiling={} FPS", app_id, fps);
+    }
+    let user_options_path = paths::user_data_base_path().join(paths::user_options_file());''')
+replace('src/lib.rs', '    echo!("RetrOS launch: constructing environment for {}", app_id);', '''    if retros_pacing_fps.is_some() {
+        echo!("RetrOS effective frame pacing: {} fps={:?}", app_id, options.fps_limit);
+    }
+    echo!("RetrOS launch: constructing environment for {}", app_id);''')
+
+# alcGetProcAddress is an optional extension lookup: a missing extension
+# should return NULL, not terminate the game. Only change the exact reported
+# Apple rendering-quality query for this guest; keep other diagnostics intact.
+# No fake function pointer or unsupported audio-quality claim is returned.
+replace('src/frameworks/openal.rs', '        panic!(\n            "Request for procedure address for unimplemented OpenAL function {mangled_func_name}"\n        );', '''        if env.bundle.bundle_identifier() == "com.dotgears.flap"
+            && mangled_func_name == "_alcMacOSXRenderingQuality"
+        {
+            log_once!("RetrOS OpenAL: optional Apple rendering quality extension unavailable; returning NULL");
+            return Ptr::null();
+        }
+        panic!(
+            "Request for procedure address for unimplemented OpenAL function {mangled_func_name}"
+        );''')
+
+replace('src/lib.rs', 'RetrOS development build 0.0.25', 'RetrOS development build 0.0.26')
+replace('iphone/iDared32bit/AppPicker.swift', '0.0.25 · Unofficial', '0.0.26 · Unofficial')
+checks = {
+    'src/lib.rs': ['RetrOS development build 0.0.26', '"com.gamevil.Zenonia" => Some(20.0)', '"com.gamevil.zenonia2" | "com.gamevil.zenonia3" => Some(22.0)', '"com.activision.callofduty" => Some(20.0)', '"com.dotgears.flap" => Some(60.0)', 'RetrOS effective frame pacing', 'options.network_access = false'],
+    'src/frameworks/openal.rs': ['mangled_func_name == "_alcMacOSXRenderingQuality"', 'return Ptr::null();'],
+    'src/frameworks/opengles/eagl.rs': ['limit_framerate(', 'env.sleep(sleep_for);'],
+    'src/objc/messages.rs': ['skipped obsolete sendProfileData'],
+    'src/frameworks/foundation/ns_property_list_serialization.rs': ['value.to_writer_xml(&mut buf)'],
+    'iphone/iDared32bit/AppPicker.swift': ['0.0.26 · Unofficial'],
+}
+for path, needles in checks.items():
+    source = Path(path).read_text()
+    for needle in needles:
+        if needle not in source:
+            raise SystemExit(f'RetrOS 0.0.26 preflight missing {path}: {needle}')
+print('RetrOS 0.0.26 pacing and OpenAL compatibility preflight passed')
+PYRETROS026
+git diff --check
+git diff --binary > "$GITHUB_WORKSPACE/output/local-changes.patch"
+)
+RETROS_VERSION=0.0.26
+
 # Expose the release version to subsequent workflow steps, after all patches
 # and preflight checks succeed. The workflow itself is now version-neutral.
 [[ "$RETROS_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
